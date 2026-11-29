@@ -1,0 +1,7 @@
+{
+  "name": "devacia-web-proxy",
+  "private": true,
+  "scripts": {
+    "build": "cd ../.. && npm run build"
+  }
+}

@@ -1,4 +1,6 @@
 dist/
+apps/web/dist/
+apps/web/.next/
 *.tsbuildinfo
 .env
 .env.*
