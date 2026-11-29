@@ -27,6 +27,7 @@ venv*/
 /*.py
 /*.js
 /*.html
+!index.html
 /*.txt
 task.md
 dm_section.txt
