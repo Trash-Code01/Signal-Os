@@ -1,4 +1,0 @@
-{
-  "installCommand": "npm install --legacy-peer-deps",
-  "buildCommand": "VERCEL=0 next build"
-}

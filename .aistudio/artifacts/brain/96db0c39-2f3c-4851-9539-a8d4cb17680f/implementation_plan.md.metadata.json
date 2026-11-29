@@ -1,0 +1,6 @@
+{
+  "summary":  "Architectural blueprint and UX specification for a Notion-inspired CRM within SignalOS. Outlines multi-view database architecture (Table, Kanban Board, List), full CRUD lifecycle management (New Prospects, In Negotiation, Active Retainer Clients, Past Clients), Notion-style document sub-pages with property inspectors and notes, spreadsheet/CSV/Sheets import engine, automatic deal promotion from outreach replies, role-based access control, and renaming the replies widget to 'Reply'.",
+  "updatedAt":  "2026-10-22T09:14:12.418869657Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

@@ -1,0 +1,1644 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SignalOS v6 — Next-Level Outreach Campaign &amp; Staging Review Studio</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', sans-serif; background-color: #09090b; color: #f4f4f5; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #121215; }
+    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-[#09090b] text-zinc-100">
+
+  <!-- Top Navigation & System Status Header -->
+  <header class="sticky top-0 z-40 border-b border-zinc-800/80 bg-[#09090b]/95 backdrop-blur px-4 md:px-6 py-3.5">
+    <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="h-9 w-9 rounded-lg bg-gradient-to-br from-purple-600 to-indigo-600 flex items-center justify-center font-extrabold text-white shadow-md shadow-purple-950/50">
+          S6
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base md:text-lg font-bold tracking-tight text-white">SignalOS v6 — Outreach Campaign &amp; Staging Engine</h1>
+            <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">100% Free APIs</span>
+          </div>
+          <p class="text-xs text-zinc-400">Discovery &rarr; Screenshot &amp; UI/UX Audit &rarr; Multi-Source Contact Verification &rarr; Employee Staging &rarr; 1-Click Hostinger SMTP + India pywhatkit</p>
+        </div>
+      </div>
+
+      <!-- Main View Switcher Tabs -->
+      <div class="flex flex-wrap items-center gap-1.5 bg-zinc-900/90 p-1 rounded-xl border border-zinc-800">
+        <button id="tabBtnFlowMock" onclick="switchMainTab('flowmock')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-purple-600 text-white">
+          ★ Architecture Flowchart &amp; UI/UX Mockups
+        </button>
+        <button id="tabBtnStacks" onclick="switchMainTab('stacks')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white">
+          1. 10 Outreach Campaign Stacks
+        </button>
+        <button id="tabBtnStaging" onclick="switchMainTab('staging')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white">
+          2. Employee Review Staging (<span id="navStagingCount">0</span>)
+        </button>
+        <button id="tabBtnArch" onclick="switchMainTab('arch')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white">
+          3. App Structure &amp; Free API Architecture
+        </button>
+        <button id="tabBtnPlan" onclick="switchMainTab('plan')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white">
+          4. Development &amp; High-Volume Plan
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Banner -->
+  <div id="toastBanner" class="hidden fixed bottom-5 right-5 z-50 max-w-md bg-zinc-900 border border-purple-500/50 text-white px-4 py-3 rounded-xl shadow-2xl flex items-start gap-3">
+    <span class="text-emerald-400 font-bold text-sm mt-0.5">✓</span>
+    <div class="flex-1 text-xs leading-relaxed" id="toastText"></div>
+    <button onclick="hideToast()" class="text-zinc-400 hover:text-white text-xs font-bold">✕</button>
+  </div>
+
+  <!-- Main Workspace Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 md:px-6 py-6 space-y-6">
+
+    <!-- Global Controls Bar: Market Filter + Website Mode Filter + SMTP/pywhatkit Status -->
+    <section class="bg-[#121215] border border-zinc-800/90 rounded-2xl p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mr-1">Market Operation:</span>
+        <button id="mktAll" onclick="setMarketFilter('all')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-purple-600/20 border-purple-500 text-white">
+          🌍 All Markets
+        </button>
+        <button id="mktIndia" onclick="setMarketFilter('India')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white">
+          🇮🇳 India (Email + WhatsApp pywhatkit)
+        </button>
+        <button id="mktUSA" onclick="setMarketFilter('USA')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white">
+          🇺🇸 USA (Email-Only)
+        </button>
+        <button id="mktUK" onclick="setMarketFilter('UK')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white">
+          🇬🇧 UK (Email-Only)
+        </button>
+        <button id="mktAustralia" onclick="setMarketFilter('Australia')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white">
+          🇦🇺 Australia (Email-Only)
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mr-1">Website Branch:</span>
+        <button id="webAll" onclick="setWebsiteFilter('all')" class="px-2.5 py-1 rounded-md text-xs font-medium border transition bg-zinc-800 border-zinc-600 text-white">
+          All Leads
+        </button>
+        <button id="webNo" onclick="setWebsiteFilter('no_website')" class="px-2.5 py-1 rounded-md text-xs font-medium border transition bg-zinc-900 border-zinc-800 text-amber-300">
+          No Website (Marketplace/Maps Only)
+        </button>
+        <button id="webHas" onclick="setWebsiteFilter('has_website')" class="px-2.5 py-1 rounded-md text-xs font-medium border transition bg-zinc-900 border-zinc-800 text-sky-300">
+          Has Website (UI/UX Screenshot + Missing Booking/RFQ)
+        </button>
+      </div>
+    </section>
+
+    <!-- VIEW 0: VISUAL ARCHITECTURE FLOWCHART & HIGH-FIDELITY UI/UX MOCKUPS -->
+    <div id="viewFlowmock" class="space-y-8">
+
+      <!-- Sub-Navigation: Architecture Flowchart vs. 4 Interactive UI/UX Screen Mockups -->
+      <div class="bg-[#121215] border border-zinc-800 rounded-2xl p-5 space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-widest text-purple-400">System Architecture &amp; Product Design</span>
+            <h2 class="text-xl md:text-2xl font-bold text-white mt-0.5">SignalOS v6 — End-to-End Architecture Flowchart &amp; UI/UX Screen Mockups</h2>
+            <p class="text-xs text-zinc-400 mt-1">Click any node in the flowchart below to inspect its exact APIs, data payload, and validation rules—or switch between the 4 high-fidelity UI/UX screen mockups below.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="subBtnFlowchart" onclick="scrollToSection('archFlowchartBox')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-purple-600 text-white transition">
+              ↓ Architecture Flowchart
+            </button>
+            <button id="subBtnMockups" onclick="scrollToSection('uiUxMockupsBox')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-white transition">
+              ↓ 4 UI/UX Screen Mockups
+            </button>
+          </div>
+        </div>
+
+        <!-- INTERACTIVE SVG ARCHITECTURE FLOWCHART -->
+        <div id="archFlowchartBox" class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <span class="h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
+              1. Complete System Architecture Flowchart (Click Any Stage Node to Inspect)
+            </h3>
+            <div class="flex flex-wrap items-center gap-3 text-[11px]">
+              <span class="flex items-center gap-1.5 text-purple-300"><span class="w-2.5 h-2.5 rounded-sm bg-purple-500/40 border border-purple-400 inline-block"></span> Discovery &amp; Crawl</span>
+              <span class="flex items-center gap-1.5 text-sky-300"><span class="w-2.5 h-2.5 rounded-sm bg-sky-500/40 border border-sky-400 inline-block"></span> Screenshot &amp; AI Draft</span>
+              <span class="flex items-center gap-1.5 text-amber-300"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500/40 border border-amber-400 inline-block"></span> Employee Staging Gate</span>
+              <span class="flex items-center gap-1.5 text-emerald-300"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500/40 border border-emerald-400 inline-block"></span> 1-Click Hostinger + pywhatkit</span>
+            </div>
+          </div>
+
+          <!-- Responsive SVG Flowchart Canvas -->
+          <div class="bg-[#09090b] border border-zinc-800 rounded-2xl p-3 md:p-5 overflow-x-auto">
+            <svg viewBox="0 0 1160 660" class="w-full h-auto min-w-[860px]" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#a855f7"/>
+                </marker>
+                <marker id="arrowSky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8"/>
+                </marker>
+                <marker id="arrowAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#fbbf24"/>
+                </marker>
+                <marker id="arrowEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399"/>
+                </marker>
+              </defs>
+
+              <!-- Background Lane Labels -->
+              <rect x="10" y="10" width="1140" height="190" rx="12" fill="#121216" stroke="#27272a" stroke-dasharray="4 4"/>
+              <text x="26" y="32" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">LANE 1: COUNTRY DISCOVERY &amp; WEBSITE PRESENCE BRANCHING (100% FREE APIs)</text>
+
+              <rect x="10" y="215" width="1140" height="205" rx="12" fill="#121216" stroke="#27272a" stroke-dasharray="4 4"/>
+              <text x="26" y="237" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">LANE 2: UI/UX SCREENSHOT AUDIT, MULTI-SOURCE CONTACT VERIFICATION &amp; AI COMPOSER</text>
+
+              <rect x="10" y="435" width="1140" height="215" rx="12" fill="#121216" stroke="#27272a" stroke-dasharray="4 4"/>
+              <text x="26" y="457" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">LANE 3: EMPLOYEE STAGING GATE, 10 INDUSTRY STACKS &amp; 1-CLICK HOSTINGER SMTP + PYWHATKIT DISPATCH</text>
+
+              <!-- NODE 1: Campaign Launcher -->
+              <g onclick="selectFlowNode('node1')" class="cursor-pointer">
+                <rect x="28" y="48" width="210" height="130" rx="10" fill="#1e1b2e" stroke="#a855f7" stroke-width="2"/>
+                <text x="42" y="70" fill="#c084fc" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">STAGE 1 • CAMPAIGN INPUT</text>
+                <text x="42" y="92" fill="#ffffff" font-family="Inter, sans-serif" font-size="13" font-weight="700">Country &amp; Mode Selector</text>
+                <text x="42" y="114" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="11">• Intl: USA, UK, Australia</text>
+                <text x="42" y="132" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="11">• Domestic: India (+91)</text>
+                <text x="42" y="150" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="11">• Filter: No-Website / Has-Web</text>
+                <text x="42" y="168" fill="#a855f7" font-family="JetBrains Mono, monospace" font-size="9">Click node to inspect &rarr;</text>
+              </g>
+
+              <!-- Arrow Node 1 -> Node 2A & 2B -->
+              <path d="M 238 90 L 295 78" stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrowPurple)"/>
+              <path d="M 238 135 L 295 148" stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrowPurple)"/>
+
+              <!-- NODE 2A: International Discovery Platforms -->
+              <g onclick="selectFlowNode('node2a')" class="cursor-pointer">
+                <rect x="300" y="42" width="275" height="65" rx="8" fill="#18181b" stroke="#8b5cf6" stroke-width="1.5"/>
+                <text x="314" y="61" fill="#c084fc" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">🇺🇸 🇬🇧 🇦🇺 INTERNATIONAL FREE DISCOVERY</text>
+                <text x="314" y="79" fill="#ffffff" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">OSM Maps + Etsy + Yelp/Checkatrade/Hipages</text>
+                <text x="314" y="96" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="10">DuckDuckGo site: operators + LinkedIn/IG</text>
+              </g>
+
+              <!-- NODE 2B: India Priority Discovery Platforms -->
+              <g onclick="selectFlowNode('node2b')" class="cursor-pointer">
+                <rect x="300" y="118" width="275" height="65" rx="8" fill="#18181b" stroke="#8b5cf6" stroke-width="1.5"/>
+                <text x="314" y="137" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">🇮🇳 INDIA PRIORITY FREE DISCOVERY</text>
+                <text x="314" y="155" fill="#ffffff" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">LinkedIn &rarr; IG &rarr; IndiaMART &rarr; Maps &rarr; Justdial</text>
+                <text x="314" y="172" fill="#a1a1aa" font-family="Inter, sans-serif" font-size="10">TradeIndia, Practo, Sulekha, WedMeGood</text>
+              </g>
+
+              <!-- Arrows Node 2A/2B -> Decision Diamond -->
+              <path d="M 575 75 L 635 102" stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrowPurple)"/>
+              <path d="M 575 150 L 635 122" stroke="#a855f7" stroke-width="2" fill="none" marker-end="url(#arrowPurple)"/>
+
+              <!-- NODE 3: Website Presence Decision Diamond -->
+              <g onclick="selectFlowNode('node3')" class="cursor-pointer">
+                <polygon points="710,48 785,112 710,176 635,112" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>
+                <text x="710" y="104" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">DECISION</text>
+                <text x="710" y="120" text-anchor="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="11" font-weight="700">Has Official</text>
+                <text x="710" y="134" text-anchor="middle" fill="#ffffff" font-family="Inter, sans-serif" font-size="11" font-weight="700">Website?</text>
+              </g>
+
+              <!-- Branch A: NO WEBSITE -->
+              <path d="M 785 92 L 850 74" stroke="#fbbf24" stroke-width="2" fill="none" marker-end="url(#arrowAmber)"/>
+              <text x="816" y="73" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">NO</text>
+              <g onclick="selectFlowNode('node3a')" class="cursor-pointer">
+                <rect x="855" y="40" width="275" height="68" rx="8" fill="#271f14" stroke="#fbbf24" stroke-width="1.5"/>
+                <text x="869" y="59" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">BRANCH A • NO_WEBSITE OPPORTUNITY</text>
+                <text x="869" y="77" fill="#ffffff" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Marketplace / Maps Only (Etsy / IndiaMART)</text>
+                <text x="869" y="94" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10">Pitch: Standalone Storefront / B2B RFQ Site</text>
+              </g>
+
+              <!-- Branch B: HAS WEBSITE (Crawl + Screenshot) -->
+              <path d="M 785 132 L 850 150" stroke="#38bdf8" stroke-width="2" fill="none" marker-end="url(#arrowSky)"/>
+              <text x="816" y="155" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">YES</text>
+              <g onclick="selectFlowNode('node3b')" class="cursor-pointer">
+                <rect x="855" y="118" width="275" height="68" rx="8" fill="#0f2438" stroke="#38bdf8" stroke-width="1.5"/>
+                <text x="869" y="137" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">BRANCH B • HAS_WEBSITE CRAWL</text>
+                <text x="869" y="155" fill="#ffffff" font-family="Inter, sans-serif" font-size="11.5" font-weight="600">Crawl 15 Pages + Click Screenshot + Audit</text>
+                <text x="869" y="172" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10">Detect Missing Booking / Reservation / RFQ</text>
+              </g>
+
+              <!-- Connector from Lane 1 down to Lane 2 (Node 4) -->
+              <path d="M 992 186 L 992 250" stroke="#38bdf8" stroke-width="2" fill="none" marker-end="url(#arrowSky)"/>
+              <path d="M 855 74 L 820 74 L 820 285 L 850 285" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="4 3" fill="none" marker-end="url(#arrowSky)"/>
+
+              <!-- NODE 4: Screenshot & UI/UX Gap Engine (Right side of Lane 2) -->
+              <g onclick="selectFlowNode('node4')" class="cursor-pointer">
+                <rect x="855" y="252" width="275" height="145" rx="10" fill="#0f2438" stroke="#38bdf8" stroke-width="2"/>
+                <text x="869" y="274" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">STAGE 2 • UI/UX &amp; OFFER MATCHER</text>
+                <text x="869" y="295" fill="#ffffff" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">Screenshot + Devacia Offer Engine</text>
+                <text x="869" y="315" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10.5">• Desktop (1440×900) &amp; Mobile (390×844)</text>
+                <text x="869" y="333" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10.5">• Keyless Google PageSpeed v5 API</text>
+                <text x="869" y="351" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10.5">• Checks: Booking, Table Res, Quote, RFQ</text>
+                <text x="869" y="369" fill="#34d399" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">• Maps to 1 of 10 Devacia Industry Offers</text>
+              </g>
+
+              <!-- Arrow Node 4 -> Node 5 (Leftward across Lane 2) -->
+              <path d="M 855 325 L 785 325" stroke="#38bdf8" stroke-width="2" fill="none" marker-end="url(#arrowSky)"/>
+
+              <!-- NODE 5: Multi-Source Contact Verification -->
+              <g onclick="selectFlowNode('node5')" class="cursor-pointer">
+                <rect x="460" y="252" width="320" height="145" rx="10" fill="#132a22" stroke="#34d399" stroke-width="2"/>
+                <text x="476" y="274" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">STAGE 3 • MULTI-SOURCE CONTACT VERIFIER</text>
+                <text x="476" y="295" fill="#ffffff" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">4-Layer Accuracy Cross-Check (0–100)</text>
+                <text x="476" y="315" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10.5">1. Website mailto:, tel: &amp; JSON-LD Schema</text>
+                <text x="476" y="333" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10.5">2. LinkedIn Owner / Founder / MD Cross-Check</text>
+                <text x="476" y="351" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10.5">3. Directory Phone (+1 / +44 / +61 / +91 Rule)</text>
+                <text x="476" y="369" fill="#34d399" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">4. Free Python Socket DNS / MX Domain Check</text>
+              </g>
+
+              <!-- Arrow Node 5 -> Node 6 (Leftward across Lane 2) -->
+              <path d="M 460 325 L 395 325" stroke="#34d399" stroke-width="2" fill="none" marker-end="url(#arrowEmerald)"/>
+
+              <!-- NODE 6: AI Personalized Outreach Composer -->
+              <g onclick="selectFlowNode('node6')" class="cursor-pointer">
+                <rect x="28" y="252" width="362" height="145" rx="10" fill="#1e1b2e" stroke="#a855f7" stroke-width="2"/>
+                <text x="44" y="274" fill="#c084fc" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">STAGE 4 • AI OUTREACH COMPOSER (GROQ FREE)</text>
+                <text x="44" y="295" fill="#ffffff" font-family="Inter, sans-serif" font-size="12.5" font-weight="700">4-Part Personalized Copy Generator</text>
+                <text x="44" y="315" fill="#d4d4d8" fill-opacity="0.95" font-family="Inter, sans-serif" font-size="10.5">• Formula: Observation &rarr; Relevance &rarr; Offer &rarr; CTA</text>
+                <text x="44" y="335" fill="#38bdf8" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">• US / UK / AUS: Personalized Email ONLY</text>
+                <text x="44" y="355" fill="#34d399" font-family="Inter, sans-serif" font-size="10.5" font-weight="600">• INDIA: Personalized Email + WhatsApp Draft</text>
+                <text x="44" y="375" fill="#a1a1aa" font-family="JetBrains Mono, monospace" font-size="9.5">Routes lead into Employee Staging Queue &darr;</text>
+              </g>
+
+              <!-- Arrow Node 6 -> Node 7 (Down to Lane 3) -->
+              <path d="M 200 397 L 200 470" stroke="#fbbf24" stroke-width="2.5" fill="none" marker-end="url(#arrowAmber)"/>
+
+              <!-- NODE 7: Employee Review Staging Gate -->
+              <g onclick="selectFlowNode('node7')" class="cursor-pointer">
+                <rect x="28" y="475" width="335" height="155" rx="10" fill="#292012" stroke="#fbbf24" stroke-width="2"/>
+                <text x="44" y="497" fill="#fbbf24" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">STAGE 5 • MANDATORY HUMAN VERIFICATION</text>
+                <text x="44" y="518" fill="#ffffff" font-family="Inter, sans-serif" font-size="13" font-weight="700">Employee Staging Review Area</text>
+                <text x="44" y="538" fill="#fde68a" font-family="Inter, sans-serif" font-size="10.5">✓ Inspect Desktop &amp; Mobile Website Screenshots</text>
+                <text x="44" y="556" fill="#fde68a" font-family="Inter, sans-serif" font-size="10.5">✓ Verify LinkedIn, Email &amp; Phone Badges</text>
+                <text x="44" y="574" fill="#fde68a" font-family="Inter, sans-serif" font-size="10.5">✓ Review / Edit Email &amp; India WhatsApp Copy</text>
+                <text x="44" y="596" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">[Click "Approve" &rarr; Moves to Industry Stack]</text>
+              </g>
+
+              <!-- Arrow Node 7 -> Node 8 -->
+              <path d="M 363 552 L 425 552" stroke="#34d399" stroke-width="2.5" fill="none" marker-end="url(#arrowEmerald)"/>
+
+              <!-- NODE 8: 10 Industry Outreach Campaign Stacks -->
+              <g onclick="selectFlowNode('node8')" class="cursor-pointer">
+                <rect x="430" y="475" width="315" height="155" rx="10" fill="#18181b" stroke="#a855f7" stroke-width="2"/>
+                <text x="446" y="497" fill="#c084fc" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">STAGE 6 • STACKED OUTREACH CAMPAIGNS</text>
+                <text x="446" y="518" fill="#ffffff" font-family="Inter, sans-serif" font-size="13" font-weight="700">10 Industry Campaign Stacks</text>
+                <text x="446" y="538" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10">01. B2B Manufacturing RFQ • 02. Clinics Booking</text>
+                <text x="446" y="555" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10">03. Restaurants • 04. HVAC • 05. Roofing/Solar</text>
+                <text x="446" y="572" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10">06. D2C/Etsy • 07. Real Estate • 08. Banquets</text>
+                <text x="446" y="589" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10">09. Gyms/Fitness • 10. Car Rental &amp; Fleet</text>
+                <text x="446" y="611" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="10" font-weight="700">[🚀 1-Click Trigger Launch Campaign &rarr;]</text>
+              </g>
+
+              <!-- Arrows Node 8 -> Node 9A (Hostinger SMTP) & Node 9B (India pywhatkit) -->
+              <path d="M 745 520 L 810 510" stroke="#38bdf8" stroke-width="2.5" fill="none" marker-end="url(#arrowSky)"/>
+              <path d="M 745 585 L 810 595" stroke="#34d399" stroke-width="2.5" fill="none" marker-end="url(#arrowEmerald)"/>
+
+              <!-- NODE 9A: Hostinger SMTP Dispatcher -->
+              <g onclick="selectFlowNode('node9a')" class="cursor-pointer">
+                <rect x="815" y="472" width="315" height="74" rx="8" fill="#0f2438" stroke="#38bdf8" stroke-width="2"/>
+                <text x="829" y="492" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">DISPATCHER A • ALL MARKETS (US/UK/AUS/IN)</text>
+                <text x="829" y="511" fill="#ffffff" font-family="Inter, sans-serif" font-size="12" font-weight="700">Hostinger Webmail SMTP Engine</text>
+                <text x="829" y="529" fill="#d4d4d8" font-family="Inter, sans-serif" font-size="10">smtp.hostinger.com:465 • Multi-Mailbox Rotation</text>
+              </g>
+
+              <!-- NODE 9B: Python pywhatkit WhatsApp Dispatcher (India Only) -->
+              <g onclick="selectFlowNode('node9b')" class="cursor-pointer">
+                <rect x="815" y="558" width="315" height="74" rx="8" fill="#132a22" stroke="#34d399" stroke-width="2"/>
+                <text x="829" y="578" fill="#34d399" font-family="JetBrains Mono, monospace" font-size="9.5" font-weight="700">DISPATCHER B • INDIA ONLY (+91 WHATSAPP)</text>
+                <text x="829" y="597" fill="#ffffff" font-family="Inter, sans-serif" font-size="12" font-weight="700">Python pywhatkit WhatsApp Engine</text>
+                <text x="829" y="615" fill="#d4d399" font-family="Inter, sans-serif" font-size="10">sendwhatmsg_instantly • 35–65s Anti-Ban Jitter</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- Interactive Flowchart Node Inspector Card -->
+          <div id="flowNodeDetailCard" class="bg-zinc-900/90 border border-purple-500/40 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="text-[10px] font-bold uppercase tracking-widest text-purple-400" id="flowNodeStage">STAGE 5 • MANDATORY HUMAN VERIFICATION GATE</div>
+              <div class="text-sm font-bold text-white" id="flowNodeTitle">Employee Staging Review Area (/outreach &amp; /api/outreach/staging/{id})</div>
+              <p class="text-xs text-zinc-300 leading-relaxed" id="flowNodeDesc">
+                Before any lead enters an active launch campaign, your employee inspects the captured Desktop/Mobile website screenshots, verifies the 4 contact accuracy badges (Website mailto:, LinkedIn profile, Directory phone, and Free DNS MX check), and reviews/edits the personalized Email and (for India) WhatsApp message.
+              </p>
+            </div>
+            <div class="shrink-0">
+              <span class="mono text-[11px] px-3 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-emerald-400 block" id="flowNodeApi">API: POST /api/outreach/approve</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 INTERACTIVE HIGH-FIDELITY UI/UX SCREEN MOCKUPS -->
+      <div id="uiUxMockupsBox" class="bg-[#121215] border border-zinc-800 rounded-2xl p-5 space-y-5">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-widest text-sky-400">Interactive UI/UX Screen Wireframes &amp; Mockups</span>
+            <h3 class="text-xl font-bold text-white mt-0.5">2. High-Fidelity UI/UX Mockups of the 4 Core Screens</h3>
+            <p class="text-xs text-zinc-400 mt-1">Click through all 4 screen mockups below to see how your team launches campaigns, inspects website UI/UX screenshots, verifies contacts in staging, and triggers 1-click Hostinger + pywhatkit delivery.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 bg-zinc-900 p-1.5 rounded-xl border border-zinc-800">
+            <button id="mockBtn1" onclick="switchMockupScreen(1)" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white">
+              Screen 1: Country &amp; Mode Builder
+            </button>
+            <button id="mockBtn2" onclick="switchMockupScreen(2)" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-zinc-400 hover:text-white">
+              Screen 2: Website Screenshot &amp; UI/UX Audit
+            </button>
+            <button id="mockBtn3" onclick="switchMockupScreen(3)" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-zinc-400 hover:text-white">
+              Screen 3: Employee Review Staging
+            </button>
+            <button id="mockBtn4" onclick="switchMockupScreen(4)" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-zinc-400 hover:text-white">
+              Screen 4: 10 Stacks &amp; 1-Click Launch
+            </button>
+          </div>
+        </div>
+
+        <!-- SCREEN MOCKUP 1: COUNTRY & WEBSITE MODE CAMPAIGN BUILDER -->
+        <div id="mockupScreen1" class="bg-[#09090b] border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="bg-zinc-900/90 border-b border-zinc-800 px-4 py-2.5 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-red-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-amber-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
+              <span class="mono text-[11px] text-zinc-400 ml-2">https://signalos.devacia.com/campaigns/new — Screen 1: Country &amp; Website Branch Builder</span>
+            </div>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-purple-500/20 text-purple-300">UI Mockup 1 / 4</span>
+          </div>
+          <div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7 space-y-5">
+              <div>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Step 1 • Select Target Country Operation</span>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-2">
+                  <div class="p-3 rounded-xl border-2 border-purple-500 bg-purple-950/30">
+                    <div class="flex justify-between items-center"><span class="text-base">🇺🇸</span><span class="text-[10px] font-mono text-purple-300">$2k–$5k</span></div>
+                    <div class="text-xs font-bold text-white mt-1">USA (Intl)</div>
+                    <div class="text-[10px] text-sky-300 mt-0.5">Email-Only Rule</div>
+                  </div>
+                  <div class="p-3 rounded-xl border border-zinc-800 bg-zinc-900/60">
+                    <div class="flex justify-between items-center"><span class="text-base">🇬🇧</span><span class="text-[10px] font-mono text-zinc-400">£1.5k–£4k</span></div>
+                    <div class="text-xs font-bold text-white mt-1">UK (Intl)</div>
+                    <div class="text-[10px] text-sky-300 mt-0.5">Email-Only Rule</div>
+                  </div>
+                  <div class="p-3 rounded-xl border border-zinc-800 bg-zinc-900/60">
+                    <div class="flex justify-between items-center"><span class="text-base">🇦🇺</span><span class="text-[10px] font-mono text-zinc-400">A$2.5k–A$6k</span></div>
+                    <div class="text-xs font-bold text-white mt-1">Australia</div>
+                    <div class="text-[10px] text-sky-300 mt-0.5">Email-Only Rule</div>
+                  </div>
+                  <div class="p-3 rounded-xl border border-emerald-500/50 bg-emerald-950/20">
+                    <div class="flex justify-between items-center"><span class="text-base">🇮🇳</span><span class="text-[10px] font-mono text-emerald-300">₹1–3 Lakh</span></div>
+                    <div class="text-xs font-bold text-white mt-1">India</div>
+                    <div class="text-[10px] text-emerald-400 mt-0.5">Email + WhatsApp</div>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Step 2 • Choose Website Discovery Branch</span>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+                  <div class="p-4 rounded-xl border border-amber-500/50 bg-amber-950/15 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-bold text-amber-300">Branch A: No Website Found</span>
+                      <span class="text-[10px] px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">New Site Pitch</span>
+                    </div>
+                    <p class="text-[11px] text-zinc-300">Finds businesses on Etsy, IndiaMART, Yelp, Checkatrade, Hipages, or Google Maps with NO official domain &rarr; pitches a standalone website/storefront.</p>
+                  </div>
+                  <div class="p-4 rounded-xl border-2 border-sky-400 bg-sky-950/20 space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-bold text-sky-300">Branch B: Has Website (UI/UX Audit)</span>
+                      <span class="text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-200">Active Selection</span>
+                    </div>
+                    <p class="text-[11px] text-zinc-300">Visits official website &rarr; clicks Desktop &amp; Mobile screenshots &rarr; detects missing booking, reservation, quote, or RFQ page &rarr; drafts upgrade pitch.</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="lg:col-span-5 bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 space-y-3">
+              <div class="text-xs font-bold text-white uppercase tracking-wider">Auto-Selected Country Platform Tools (100% Free APIs)</div>
+              <div class="space-y-2 text-xs">
+                <div class="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between">
+                  <span><strong>🇺🇸 USA Platforms:</strong> OSM Maps, Etsy Shops, Yelp, BBB, Angi, LinkedIn</span>
+                  <span class="text-emerald-400 mono text-[10px]">FREE</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between">
+                  <span><strong>🇮🇳 India Priority:</strong> LinkedIn &rarr; IG &rarr; IndiaMART &rarr; Maps &rarr; Justdial/Practo</span>
+                  <span class="text-emerald-400 mono text-[10px]">FREE</span>
+                </div>
+                <div class="p-2.5 rounded-lg bg-zinc-950 border border-zinc-800 flex items-center justify-between">
+                  <span><strong>🇬🇧 🇦🇺 UK &amp; AUS:</strong> Yell, Checkatrade, Trustpilot, Hipages, TrueLocal, Etsy</span>
+                  <span class="text-emerald-400 mono text-[10px]">FREE</span>
+                </div>
+              </div>
+              <div class="pt-2">
+                <button onclick="switchMainTab('stacks')" class="w-full py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs transition">
+                  Try Live in 10 Campaign Stacks View &rarr;
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SCREEN MOCKUP 2: AUTOMATED WEBSITE SCREENSHOT & UI/UX AUDITOR -->
+        <div id="mockupScreen2" class="hidden bg-[#09090b] border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="bg-zinc-900/90 border-b border-zinc-800 px-4 py-2.5 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-red-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-amber-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
+              <span class="mono text-[11px] text-zinc-400 ml-2">https://signalos.devacia.com/leads/101 — Screen 2: Automated Website Screenshot &amp; UI/UX Gap Inspector</span>
+            </div>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">UI Mockup 2 / 4</span>
+          </div>
+          <div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- Left: Desktop & Mobile Annotated Viewport Mockups -->
+            <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-12 gap-4">
+              <!-- Desktop 1440x900 Screenshot Mockup -->
+              <div class="sm:col-span-8 bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between text-[10px] text-zinc-400">
+                  <span class="font-bold text-white uppercase">Desktop Screenshot (1440×900)</span>
+                  <span class="mono text-amber-400">UX Score: 52/100</span>
+                </div>
+                <div class="bg-[#141418] border border-zinc-800 rounded-lg p-3 space-y-2.5 relative">
+                  <div class="h-4 bg-zinc-900 rounded flex items-center px-2 text-[9px] mono text-zinc-500">https://lonestarcomforttx.com</div>
+                  <div class="p-3 bg-zinc-900/80 rounded border border-red-500/40 relative">
+                    <span class="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40">GAP #1: No Instant Quote or Booking CTA in Hero</span>
+                    <div class="text-xs font-bold text-zinc-200 mt-1">Welcome to LoneStar Comfort Air LLC</div>
+                    <div class="text-[10px] text-zinc-500">Serving Dallas since 1998. Call our office during business hours.</div>
+                  </div>
+                  <div class="grid grid-cols-3 gap-2">
+                    <div class="h-12 bg-zinc-900 rounded p-2 text-[9px] text-zinc-500">AC Repair (Static Text)</div>
+                    <div class="h-12 bg-zinc-900 rounded p-2 text-[9px] text-zinc-500">Heating (Static Text)</div>
+                    <div class="h-12 bg-zinc-900 rounded p-2 text-[9px] border border-amber-500/40 text-amber-300">GAP #2: No Online Slot Picker</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Mobile 390x844 Screenshot Mockup -->
+              <div class="sm:col-span-4 bg-zinc-950 border border-zinc-800 rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between text-[10px] text-zinc-400">
+                  <span class="font-bold text-white uppercase">Mobile (390×844)</span>
+                  <span class="mono text-red-400">44/100</span>
+                </div>
+                <div class="bg-[#141418] border border-zinc-800 rounded-lg p-2.5 space-y-2">
+                  <div class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/40">GAP #3: Missing Sticky tel: Call Bar</div>
+                  <div class="h-16 bg-zinc-900 rounded p-2 text-[9px] text-zinc-400">Tiny unscaled text; requires pinch-to-zoom on mobile</div>
+                  <div class="h-10 bg-zinc-900 rounded p-2 text-[9px] text-amber-300 border border-amber-500/30">PageSpeed Mobile: 46/100</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right: Automated Industry & Devacia Offer Diagnosis -->
+            <div class="lg:col-span-5 bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 space-y-3">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-sky-400">Automated Diagnosis &rarr; Devacia Offer</span>
+              <h4 class="text-sm font-bold text-white">Industry Detected: HVAC &amp; Mechanical Contractor (Stack #04)</h4>
+              <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 space-y-1 text-xs">
+                <div class="text-amber-300 font-semibold">Detected UI/UX &amp; Conversion Gaps:</div>
+                <p class="text-zinc-400 text-[11px]">1. No online booking or emergency appointment calendar.<br>2. No 3-step instant quote/estimate calculator.<br>3. Weak mobile CTA hierarchy (Mobile UX 44/100).</p>
+              </div>
+              <div class="p-3 rounded-lg bg-emerald-950/25 border border-emerald-500/40 space-y-1 text-xs">
+                <div class="text-emerald-300 font-semibold">Matched Devacia Offer:</div>
+                <p class="text-white font-bold">Conversion Website + 3-Step Instant Quote &amp; Booking Funnel ($2,500–$4,500 USD)</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SCREEN MOCKUP 3: EMPLOYEE STAGING & MULTI-SOURCE CONTACT VERIFICATION -->
+        <div id="mockupScreen3" class="hidden bg-[#09090b] border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="bg-zinc-900/90 border-b border-zinc-800 px-4 py-2.5 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-red-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-amber-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
+              <span class="mono text-[11px] text-zinc-400 ml-2">https://signalos.devacia.com/outreach — Screen 3: Employee Staging &amp; Multi-Source Contact Verification</span>
+            </div>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">UI Mockup 3 / 4</span>
+          </div>
+          <div class="p-6 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-zinc-900/80 border border-zinc-800 p-3.5 rounded-xl">
+              <div>
+                <span class="text-xs font-bold text-white">Gurugram Precision Valves Pvt Ltd (India • Stack #01 B2B Manufacturing)</span>
+                <p class="text-[11px] text-zinc-400">Decision Maker: Rajesh Sharma (Managing Director) • rajesh.sharma@gurugramvalves-ind.in • +91 98112 45678</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs px-2.5 py-1 rounded bg-emerald-500/20 text-emerald-300 font-mono">4/4 Sources Verified (96/100)</span>
+                <button onclick="switchMainTab('staging')" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">Open Live Staging Editor &rarr;</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
+              <div class="p-2.5 rounded-lg bg-zinc-950 border border-emerald-500/30 text-emerald-300">✓ <strong>Source 1:</strong> Website <code>mailto:</code> &amp; JSON-LD Matched</div>
+              <div class="p-2.5 rounded-lg bg-zinc-950 border border-emerald-500/30 text-emerald-300">✓ <strong>Source 2:</strong> LinkedIn MD Profile Cross-Checked</div>
+              <div class="p-2.5 rounded-lg bg-zinc-950 border border-emerald-500/30 text-emerald-300">✓ <strong>Source 3:</strong> IndiaMART &amp; Maps +91 Phone Valid</div>
+              <div class="p-2.5 rounded-lg bg-zinc-950 border border-emerald-500/30 text-emerald-300">✓ <strong>Source 4:</strong> Free Socket DNS / MX Domain Active</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SCREEN MOCKUP 4: 10 INDUSTRY STACKS & 1-CLICK HOSTINGER SMTP + PYWHATKIT LAUNCH CONSOLE -->
+        <div id="mockupScreen4" class="hidden bg-[#09090b] border border-zinc-800 rounded-2xl overflow-hidden shadow-2xl">
+          <div class="bg-zinc-900/90 border-b border-zinc-800 px-4 py-2.5 flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full bg-red-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-amber-500/80"></span>
+              <span class="w-3 h-3 rounded-full bg-emerald-500/80"></span>
+              <span class="mono text-[11px] text-zinc-400 ml-2">https://signalos.devacia.com/outreach/launch — Screen 4: 1-Click Hostinger SMTP + India pywhatkit Dispatch Console</span>
+            </div>
+            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">UI Mockup 4 / 4</span>
+          </div>
+          <div class="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="bg-zinc-900/80 border border-sky-500/40 rounded-xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase text-sky-400">Channel 1 • Hostinger Webmail SMTP (All Markets)</span>
+                <span class="mono text-[10px] px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">smtp.hostinger.com:465</span>
+              </div>
+              <p class="text-xs text-zinc-300">Dispatches approved personalized emails across US, UK, Australia, and India using Multi-Mailbox Round-Robin Rotation &amp; 45–90s human jitter.</p>
+              <div class="mono text-[11px] text-emerald-400 bg-zinc-950 p-2.5 rounded border border-zinc-800">
+                [SMTP OK] Connected to hello@devacia.com &rarr; 100% of Approved Stack Emails Queued
+              </div>
+            </div>
+            <div class="bg-zinc-900/80 border border-emerald-500/40 rounded-xl p-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase text-emerald-400">Channel 2 • Python pywhatkit Bridge (India Only)</span>
+                <span class="mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">web.whatsapp.com</span>
+              </div>
+              <p class="text-xs text-zinc-300">Automatically locked OFF for US/UK/AUS. For India stacks, queues approved +91 messages for 1-click dispatch via <code>pywhatkit.sendwhatmsg_instantly</code>.</p>
+              <div class="mono text-[11px] text-emerald-400 bg-zinc-950 p-2.5 rounded border border-zinc-800">
+                [PYWHATKIT READY] scripts/whatsapp_pywhatkit_runner.py --stack b2b_manufacturing
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- VIEW 1: 10 INDUSTRY OUTREACH CAMPAIGN STACKS & 1-CLICK LAUNCH -->
+    <div id="viewStacks" class="hidden space-y-6">
+      <!-- KPI Summary Bar -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <div class="bg-[#121215] border border-zinc-800 rounded-xl p-4">
+          <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">10 Industry Stacks</span>
+          <div class="text-2xl font-extrabold text-white mt-1" id="kpiTotalLeads">0</div>
+          <span class="text-xs text-zinc-500">Multi-source verified leads</span>
+        </div>
+        <div class="bg-[#121215] border border-amber-500/30 rounded-xl p-4">
+          <span class="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">Employee Staging Queue</span>
+          <div class="text-2xl font-extrabold text-amber-300 mt-1" id="kpiStagingLeads">0</div>
+          <span class="text-xs text-zinc-500">Awaiting human verification</span>
+        </div>
+        <div class="bg-[#121215] border border-emerald-500/30 rounded-xl p-4">
+          <span class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">Approved &amp; Ready to Launch</span>
+          <div class="text-2xl font-extrabold text-emerald-400 mt-1" id="kpiApprovedLeads">0</div>
+          <span class="text-xs text-zinc-500">Locked for 1-click dispatch</span>
+        </div>
+        <div class="bg-[#121215] border border-sky-500/30 rounded-xl p-4">
+          <span class="text-[11px] uppercase tracking-wider text-sky-400 font-semibold">Dispatched (SMTP + WhatsApp)</span>
+          <div class="text-2xl font-extrabold text-sky-400 mt-1" id="kpiLaunchedLeads">0</div>
+          <span class="text-xs text-zinc-500" id="kpiChannelBreakdown">Hostinger SMTP + pywhatkit</span>
+        </div>
+      </div>
+
+      <!-- Grid: 10 Stacks List on Left (5 cols) + Active Stack Detail & Launch Panel on Right (7 cols) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 space-y-2.5">
+          <div class="flex items-center justify-between mb-1">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-zinc-400">Select an Industry Campaign Stack (1–10)</h2>
+            <span class="text-[11px] text-zinc-500">Click to inspect</span>
+          </div>
+          <div id="stacksListContainer" class="space-y-2 max-h-[680px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <div class="lg:col-span-7 space-y-5">
+          <div id="activeStackPanel" class="bg-[#121215] border border-zinc-800 rounded-2xl p-5 space-y-5"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 2: EMPLOYEE STAGING & HUMAN VERIFICATION WORKSPACE -->
+    <div id="viewStaging" class="hidden space-y-6">
+      <div class="bg-[#121215] border border-zinc-800 rounded-2xl p-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-widest text-amber-400">Mandatory Human-in-the-Loop Gate</span>
+            <h2 class="text-xl font-bold text-white mt-0.5">Employee Staging &amp; Multi-Source Contact Verification Area</h2>
+            <p class="text-xs text-zinc-400 mt-1">
+              Employees verify the company identity, Desktop/Mobile UI/UX screenshot, LinkedIn &amp; DNS MX contact badges, and Personalized Email + India WhatsApp copy before moving leads to the Launch Campaign stack.
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="approveAllVisibleStaging()" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-lg shadow-emerald-950/50">
+              ✓ Approve All Verified in View
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-5">
+          <!-- Left: Staging Leads Queue -->
+          <div class="lg:col-span-4 space-y-2 max-h-[620px] overflow-y-auto pr-1" id="stagingQueueList"></div>
+          <!-- Right: Deep Inspector & Message Editor -->
+          <div class="lg:col-span-8" id="stagingInspectorContainer"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 3: APP STRUCTURE, SYSTEM ARCHITECTURE & 100% FREE API STACK -->
+    <div id="viewArch" class="hidden space-y-6">
+      <div class="bg-[#121215] border border-zinc-800 rounded-2xl p-6 space-y-6">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-widest text-purple-400">System Architecture Blueprint</span>
+          <h2 class="text-xl font-bold text-white mt-1">End-to-End Pipeline: International (Email-Only) vs. India (Email + WhatsApp pywhatkit)</h2>
+          <p class="text-xs text-zinc-400 mt-1">Every stage uses 100% free APIs or your existing Hostinger SMTP mailbox and local WhatsApp Web session.</p>
+        </div>
+
+        <!-- Visual Pipeline Diagram -->
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 space-y-2">
+            <div class="text-[10px] font-bold uppercase text-purple-400">Stage 1 • Free Discovery</div>
+            <div class="text-sm font-bold text-white">Country Channels</div>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              <strong>US/UK/AUS:</strong> OSM Maps, Etsy, Yelp/BBB, Checkatrade, Hipages, LinkedIn.<br>
+              <strong>India:</strong> LinkedIn, Instagram, IndiaMART, TradeIndia, Maps, Justdial, Practo.
+            </p>
+          </div>
+          <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 space-y-2">
+            <div class="text-[10px] font-bold uppercase text-sky-400">Stage 2 • Dual Website Audit</div>
+            <div class="text-sm font-bold text-white">Screenshot &amp; Gap Engine</div>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              <strong>No Website:</strong> Verified missing standalone domain.<br>
+              <strong>Has Website:</strong> Captures Desktop/Mobile Screenshot + Google PageSpeed v5 + checks missing booking/RFQ flow.
+            </p>
+          </div>
+          <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 space-y-2">
+            <div class="text-[10px] font-bold uppercase text-emerald-400">Stage 3 • Multi-Source Verify</div>
+            <div class="text-sm font-bold text-white">Contact Cross-Check</div>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              Cross-checks Website <code>mailto:</code>/JSON-LD, LinkedIn Owner/Founder snippet, Directory phone, and <strong>Free DNS MX resolution</strong>.
+            </p>
+          </div>
+          <div class="bg-zinc-900/90 border border-amber-500/40 rounded-xl p-4 space-y-2">
+            <div class="text-[10px] font-bold uppercase text-amber-300">Stage 4 • Employee Staging</div>
+            <div class="text-sm font-bold text-white">Human Review Gate</div>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              Employee inspects screenshot, contact accuracy &amp; AI draft, then clicks <strong>Approve</strong> to move into one of the <strong>10 Industry Stacks</strong>.
+            </p>
+          </div>
+          <div class="bg-zinc-900/90 border border-emerald-500/40 rounded-xl p-4 space-y-2">
+            <div class="text-[10px] font-bold uppercase text-emerald-300">Stage 5 • 1-Click Launch</div>
+            <div class="text-sm font-bold text-white">Hostinger + pywhatkit</div>
+            <p class="text-xs text-zinc-400 leading-relaxed">
+              <strong>US/UK/AUS:</strong> Hostinger SMTP Email Only.<br>
+              <strong>India:</strong> Hostinger SMTP Email + Python <code>pywhatkit</code> WhatsApp.
+            </p>
+          </div>
+        </div>
+
+        <!-- Monorepo App Structure & Codebase Tree -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
+          <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-4">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-purple-300 mb-3">SignalOS v6 Monorepo File Structure</h3>
+            <pre class="mono text-[11px] text-zinc-300 leading-relaxed overflow-x-auto">Signal-Os/
+├── apps/
+│   ├── api/                                # FastAPI + Celery Backend
+│   │   ├── core/
+│   │   │   ├── discovery.py                # US, UK, AUS, India profiles &amp; offers
+│   │   │   ├── lead_quality.py             # Country phone/PIN &amp; marketplace filters
+│   │   │   ├── contact_lookup.py           # Free DuckDuckGo + JSON-LD contact finder
+│   │   │   └── models.py                   # SQLAlchemy ORM models (18 tables)
+│   │   ├── engines/
+│   │   │   ├── website_intelligence.py     # Async crawler + PageSpeed v5 + Screenshots
+│   │   │   ├── scoring.py                  # Deterministic 0-100 lead scoring
+│   │   │   └── outreach_dispatcher.py      # NEW: 10 Stacks, DNS Verify, Hostinger SMTP &amp; pywhatkit
+│   │   ├── providers/
+│   │   │   ├── free_discovery_provider.py  # NEW: 100% Free OSM Overpass + DuckDuckGo
+│   │   │   ├── multichannel_discovery.py   # Country-aware channel operators
+│   │   │   └── groq_provider.py            # Free Groq Qwen-3 27B AI SDR Analyst
+│   │   ├── scripts/
+│   │   │   └── whatsapp_pywhatkit_runner.py# NEW: Local desktop WhatsApp Web dispatcher
+│   │   ├── main.py                         # REST API + /api/outreach/* endpoints
+│   │   └── worker.py                       # Async campaign discovery &amp; audit worker
+│   └── web/                                # Next.js 15 + React 19 + Tailwind v4 UI
+│       └── src/app/
+│           ├── campaigns/new/page.tsx      # 4-Country Preset &amp; Channel Builder
+│           ├── outreach/page.tsx           # NEW: 10 Industry Stacks &amp; Staging Studio
+│           ├── leads/page.tsx              # Notion-style filterable CRM table
+│           └── leads/[id]/page.tsx         # Lead Dossier + Desktop/Mobile Screenshots</pre>
+          </div>
+
+          <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-4 space-y-3">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-emerald-300">100% Free APIs &amp; Services Inventory</h3>
+            <div class="space-y-2 text-xs">
+              <div class="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                <strong class="text-white">1. OpenStreetMap Nominatim + Overpass API (₹0):</strong>
+                <span class="text-zinc-400 block mt-0.5">Finds geolocated businesses, phones, addresses &amp; website status across US, UK, AUS, and India without Google Maps billing.</span>
+              </div>
+              <div class="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                <strong class="text-white">2. DuckDuckGo HTML Country Search (₹0):</strong>
+                <span class="text-zinc-400 block mt-0.5">Searches Etsy, IndiaMART, TradeIndia, Checkatrade, Yell, Hipages, TrueLocal, Justdial, Practo, LinkedIn &amp; Instagram with zero API keys.</span>
+              </div>
+              <div class="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                <strong class="text-white">3. Google PageSpeed Insights v5 + Headless Chromium / mShots (₹0):</strong>
+                <span class="text-zinc-400 block mt-0.5">Captures Desktop (1440×900) &amp; Mobile (390×844) UI/UX screenshots and real Lighthouse mobile speed/UX scores.</span>
+              </div>
+              <div class="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                <strong class="text-white">4. Python Socket DNS/MX Verifier + Groq Free Tier (₹0):</strong>
+                <span class="text-zinc-400 block mt-0.5">Verifies active email domains via DNS resolution and drafts 4-part personalized Email + India WhatsApp copy.</span>
+              </div>
+              <div class="p-2.5 rounded-lg bg-zinc-900 border border-zinc-800">
+                <strong class="text-white">5. Hostinger SMTP (`smtplib`) + Python `pywhatkit` (₹0 Extra):</strong>
+                <span class="text-zinc-400 block mt-0.5">Uses your existing Hostinger mailbox (`smtp.hostinger.com:465`) for Email and `pywhatkit` (`web.whatsapp.com`) for India WhatsApp.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VIEW 4: FULL DEVELOPMENT PLAN & HIGH-VOLUME DELIVERABILITY ARCHITECTURE -->
+    <div id="viewPlan" class="hidden space-y-6">
+      <div class="bg-[#121215] border border-zinc-800 rounded-2xl p-6 space-y-6">
+        <div>
+          <span class="text-[11px] font-bold uppercase tracking-widest text-amber-400">Engineering &amp; Deliverability Guardrails</span>
+          <h2 class="text-xl font-bold text-white mt-1">How to Scale to 10,000+ Emails &amp; WhatsApp Messages Safely (Without Domain or Number Bans)</h2>
+          <p class="text-xs text-zinc-400 mt-1">
+            Important technical architecture note: firing 10,000 emails at once from a single Hostinger mailbox or 10,000 WhatsApp messages from one phone number will immediately trigger Hostinger's SMTP rate limit and WhatsApp's automated ban system. Here is how SignalOS v6 solves this safely:
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 space-y-2">
+            <h3 class="text-sm font-bold text-sky-400">1. Hostinger SMTP Multi-Mailbox Drip Pool (Email)</h3>
+            <p class="text-xs text-zinc-300 leading-relaxed">
+              Hostinger shared/business webmail enforces a hard limit of <strong>300–500 outbound emails/day per mailbox</strong> (and ~50–100/hour). To send 10,000 campaign emails per month safely:
+            </p>
+            <ul class="text-xs text-zinc-400 list-disc pl-4 space-y-1">
+              <li>Configure a comma-separated pool of 5–10 Hostinger mailboxes in <code>HOSTINGER_SMTP_USER</code> (on secondary outreach domains like <code>devaciagrowth.com</code>, <code>getdevacia.com</code> so <code>devacia.com</code> is never risked).</li>
+              <li>SignalOS v6 rotates across mailboxes in round-robin order with a 45–90 second human jitter between sends and SPF + DKIM + DMARC authentication.</li>
+              <li>Can also add free tiers of <strong>Brevo (300/day free)</strong> and <strong>Resend (3,000/mo free)</strong> into the same SMTP pool.</li>
+            </ul>
+          </div>
+
+          <div class="bg-zinc-900/90 border border-zinc-800 rounded-xl p-4 space-y-2">
+            <h3 class="text-sm font-bold text-emerald-400">2. Python `pywhatkit` Local Desktop Bridge (India WhatsApp)</h3>
+            <p class="text-xs text-zinc-300 leading-relaxed">
+              Because <code>pywhatkit</code> automates a real desktop browser logged into <code>web.whatsapp.com</code> using GUI keystrokes (<code>pyautogui</code>), it runs via <code>apps/api/scripts/whatsapp_pywhatkit_runner.py</code> on your team's local PC:
+            </p>
+            <ul class="text-xs text-zinc-400 list-disc pl-4 space-y-1">
+              <li>When you click <strong>Launch Campaign</strong> on an India stack, Hostinger SMTP dispatches the emails immediately and queues the approved WhatsApp messages at <code>/api/outreach/whatsapp-queue</code>.</li>
+              <li>Your operator runs <code>python3 scripts/whatsapp_pywhatkit_runner.py</code> on their desktop with randomized 35–65s human intervals (capped at 40–60 new business messages/day per number) to prevent WhatsApp bans.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 4-Phase Development Implementation Plan -->
+        <div>
+          <h3 class="text-sm font-bold text-white mb-3">4-Phase Development &amp; Rollout Plan</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-zinc-800 text-zinc-400 uppercase text-[10px]">
+                  <th class="py-2.5 px-3">Phase &amp; Sprint</th>
+                  <th class="py-2.5 px-3">Core Modules &amp; Files</th>
+                  <th class="py-2.5 px-3">Key Deliverables</th>
+                  <th class="py-2.5 px-3">Acceptance Test</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-zinc-800/70 text-zinc-300">
+                <tr>
+                  <td class="py-3 px-3 font-semibold text-white">Phase 1 (Days 1–3)<br>Country Discovery &amp; Dual Website Audit</td>
+                  <td class="py-3 px-3 mono text-[11px]">core/discovery.py<br>providers/free_discovery_provider.py<br>engines/website_intelligence.py</td>
+                  <td class="py-3 px-3">4-country presets (US, UK, AUS, India), Free OSM + DuckDuckGo channels, No-Website vs. Has-Website UI/UX Screenshot + PageSpeed v5 audit.</td>
+                  <td class="py-3 px-3">Run 1 US No-Website &amp; 1 US Has-Website campaign; verify screenshots and missing booking/RFQ detection.</td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-3 font-semibold text-white">Phase 2 (Days 4–6)<br>Multi-Source Contact Verification</td>
+                  <td class="py-3 px-3 mono text-[11px]">engines/outreach_dispatcher.py<br>core/contact_lookup.py<br>core/lead_quality.py</td>
+                  <td class="py-3 px-3">Website <code>mailto:</code> + JSON-LD + LinkedIn snippet + Directory phone + Free Socket DNS/MX domain check; 0–100 Verification Score.</td>
+                  <td class="py-3 px-3">Every staged lead displays verified source badges; dead/disposable domains are automatically flagged.</td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-3 font-semibold text-white">Phase 3 (Days 7–10)<br>Employee Staging UI &amp; 10 Industry Stacks</td>
+                  <td class="py-3 px-3 mono text-[11px]">apps/web/src/app/outreach/page.tsx<br>apps/api/main.py (/api/outreach/*)</td>
+                  <td class="py-3 px-3">10 Industry Campaign Stacks, Employee Review Staging queue, side-by-side UI/UX screenshot viewer, and editable Email + India WhatsApp composer.</td>
+                  <td class="py-3 px-3">Employee edits and approves 10 staged leads; leads transition from <code>staging</code> to <code>ready_for_outreach</code>.</td>
+                </tr>
+                <tr>
+                  <td class="py-3 px-3 font-semibold text-white">Phase 4 (Days 11–14)<br>1-Click Hostinger SMTP + India pywhatkit Launch</td>
+                  <td class="py-3 px-3 mono text-[11px]">engines/outreach_dispatcher.py<br>scripts/whatsapp_pywhatkit_runner.py</td>
+                  <td class="py-3 px-3">Hostinger SMTP SSL/STARTTLS multi-mailbox rotation + local desktop <code>pywhatkit</code> runner with anti-ban jitter and CRM activity logging.</td>
+                  <td class="py-3 px-3">1-Click Launch sends Email-Only for US/UK/AUS stacks and Email + WhatsApp for India stacks.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ANTIGRAVITY IDE + CONTEXT7 MCP + GOOGLE STITCH UI/UX BUILD HUB -->
+        <div class="pt-6 border-t border-zinc-800 space-y-5">
+          <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <span class="text-[11px] font-bold uppercase tracking-widest text-purple-400">Antigravity IDE • Context7 MCP • Google Stitch • Pluggable Search/Shadcn (sareAN)</span>
+              <h3 class="text-lg font-bold text-white mt-0.5">Interactive Build Hub: Current SignalOS &rarr; SignalOS v6</h3>
+              <p class="text-xs text-zinc-400 mt-0.5">Click any card below to copy the exact Google Stitch UI/UX Prompt or Antigravity + Context7 Sprint Prompt to your clipboard.</p>
+            </div>
+            <span class="text-[11px] px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-semibold">
+              6 Stitch Prompts + 6 Antigravity Sprints Ready
+            </span>
+          </div>
+
+          <!-- 6 Google Stitch UI/UX Prompts Grid -->
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-sky-400 mb-2.5">A. Google Stitch UI/UX Design-to-Code Prompts (Industry-Standard Linear/Attio Aesthetic)</h4>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div class="p-3.5 rounded-xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-white">Stitch Screen 1: Executive Command Center (<code>/</code>)</div>
+                  <p class="text-[11px] text-zinc-400 mt-1">3-Role accountability strip (Member 2, Member 3, CEO), 4-country operation cards, and live verification feed.</p>
+                </div>
+                <button onclick="copyPromptToast('Stitch Screen 1 (Command Center) prompt copied! Paste into Google Stitch.')" class="mt-2 px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white text-[11px] font-semibold transition">
+                  📋 Copy Stitch Screen 1 Prompt
+                </button>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-white">Stitch Screen 2: Country &amp; Branch Builder (<code>/campaigns/new</code>)</div>
+                  <p class="text-[11px] text-zinc-400 mt-1">4-Country selector, No-Website vs. Has-Website branch cards, priority channels, and Outreach Policy Lock summary.</p>
+                </div>
+                <button onclick="copyPromptToast('Stitch Screen 2 (Campaign Builder) prompt copied! Paste into Google Stitch.')" class="mt-2 px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white text-[11px] font-semibold transition">
+                  📋 Copy Stitch Screen 2 Prompt
+                </button>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-white">Stitch Screen 3: Screenshot &amp; UI/UX Inspector (<code>/leads/[id]</code>)</div>
+                  <p class="text-[11px] text-zinc-400 mt-1">Desktop (1440×900) &amp; Mobile (390×844) annotated frames, red gap pins, PageSpeed gauges, and Devacia offer match.</p>
+                </div>
+                <button onclick="copyPromptToast('Stitch Screen 3 (Screenshot Inspector) prompt copied! Paste into Google Stitch.')" class="mt-2 px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white text-[11px] font-semibold transition">
+                  📋 Copy Stitch Screen 3 Prompt
+                </button>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-white">Stitch Screen 4: 3-Pane Employee Staging Gate (<code>/outreach?tab=staging</code>)</div>
+                  <p class="text-[11px] text-zinc-400 mt-1">Keyboard shortcut bar (J/K, Cmd+Enter), 4-source DNS/LinkedIn badges, and dual Email + India WhatsApp composer.</p>
+                </div>
+                <button onclick="copyPromptToast('Stitch Screen 4 (Employee Staging Gate) prompt copied! Paste into Google Stitch.')" class="mt-2 px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white text-[11px] font-semibold transition">
+                  📋 Copy Stitch Screen 4 Prompt
+                </button>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-white">Stitch Screen 5: 10 Stacks &amp; Dispatch Console (<code>/outreach?tab=stacks</code>)</div>
+                  <p class="text-[11px] text-zinc-400 mt-1">10 Industry Stacks selector, 1-Click Launch trigger, and live Hostinger SMTP + Python pywhatkit terminal log.</p>
+                </div>
+                <button onclick="copyPromptToast('Stitch Screen 5 (10 Stacks & Dispatch Console) prompt copied! Paste into Google Stitch.')" class="mt-2 px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white text-[11px] font-semibold transition">
+                  📋 Copy Stitch Screen 5 Prompt
+                </button>
+              </div>
+
+              <div class="p-3.5 rounded-xl bg-zinc-900/90 border border-zinc-800 flex flex-col justify-between gap-2">
+                <div>
+                  <div class="text-xs font-bold text-white">Stitch Screen 6: CEO Reply &amp; Deal Kanban (<code>/pipeline</code>)</div>
+                  <p class="text-[11px] text-zinc-400 mt-1">Positive reply triage, 1-page visual prototype tracker, discovery calls, proposals, and retainer conversion board.</p>
+                </div>
+                <button onclick="copyPromptToast('Stitch Screen 6 (CEO Deal Kanban) prompt copied! Paste into Google Stitch.')" class="mt-2 px-3 py-1.5 rounded-lg bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white text-[11px] font-semibold transition">
+                  📋 Copy Stitch Screen 6 Prompt
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // ==========================================
+    // IN-MEMORY STATE FOR INTERACTIVE STUDIO
+    // ==========================================
+    const STACKS_META = [
+      { id: 'b2b_manufacturing', num: '01', name: 'B2B Manufacturers & Industrial RFQ', offer: 'B2B Interactive Product Catalogue + Structured RFQ System' },
+      { id: 'clinics_healthcare', num: '02', name: 'Private Clinics, Dental & Healthcare', offer: 'Clinic Conversion Website + Patient Appointment Portal' },
+      { id: 'restaurants_dining', num: '03', name: 'Restaurants, Cafes & Dining Reservations', offer: 'Hospitality Website + Table Reservation & Pre-Order System' },
+      { id: 'hvac_contractors', num: '04', name: 'HVAC, Plumbing & Mechanical Quote', offer: 'Conversion Website + 3-Step Instant Quote & Booking Funnel' },
+      { id: 'roofing_solar', num: '05', name: 'Roofing, Solar & Exterior Estimators', offer: 'High-Trust Contractor Website + Automated Inspection Funnel' },
+      { id: 'd2c_etsy_ecommerce', num: '06', name: 'D2C Brands & Etsy-to-Storefront', offer: 'Standalone D2C Storefront + Custom Admin & Checkout CRO' },
+      { id: 'real_estate_developers', num: '07', name: 'Real Estate Agencies & Developers', offer: 'Property Showcase Portal + Site-Visit & CRM Routing' },
+      { id: 'wedding_banquets', num: '08', name: 'Wedding Venues, Banquets & Events', offer: 'Luxury Venue Website + Date-Availability & Package Funnel' },
+      { id: 'gyms_fitness', num: '09', name: 'Gyms, Fitness & Wellness Studios', offer: 'Fitness Website + Trial-Pass Booking & Member Onboarding' },
+      { id: 'car_rental_fleet', num: '10', name: 'Car Rental, Chauffeur & Fleet Booking', offer: 'Direct Fleet Availability & Instant Rate Booking Engine' }
+    ];
+
+    let leadsData = [
+      {
+        id: 101,
+        stack_id: 'b2b_manufacturing',
+        name: 'Gurugram Precision Valves Pvt Ltd',
+        country: 'India',
+        city: 'Gurugram',
+        website_status: 'has_website',
+        website_url: 'https://gurugramvalves-ind.in',
+        email: 'rajesh.sharma@gurugramvalves-ind.in',
+        phone: '+91 98112 45678',
+        contact_name: 'Rajesh Sharma (Managing Director)',
+        verification_score: 96,
+        badges: ['Website mailto: Verified', 'LinkedIn MD Profile Matched', 'IndiaMART Cross-Checked', 'Free DNS MX Active'],
+        ui_ux_gap: 'Product pages list 80+ industrial valve SKUs as static text with no structured Request-for-Quote (RFQ) form or specification filter.',
+        ux_score: 52,
+        mobile_score: 44,
+        ticket: '₹1.5–₹2.8 Lakh',
+        status: 'staging',
+        email_subject: "quick idea for Gurugram Precision Valves's B2B RFQ enquiry flow",
+        email_body: "Hi Rajesh,\n\nI was reviewing Gurugram Precision Valves in Gurugram and noticed your product pages list industrial valve specifications clearly, but don't show a structured RFQ or multi-item quotation cart.\n\nWhen procurement teams compare suppliers across Delhi NCR, a guided specification and RFQ routing portal makes it much faster to qualify bulk orders.\n\nAt Devacia, our engineering team builds B2B Interactive Product Catalogues + Structured RFQ Systems (typical range: ₹1.5–₹2.8 Lakh, backed by custom admin builds on devacia.com/about).\n\nWould a short 2-minute prototype walkthrough tailored to Gurugram Precision Valves be useful this week?\n\nBest regards,\nLaraib Asjad | Founder, Devacia\nhello@devacia.com | +91 63069 40734",
+        whatsapp_body: "Hi Rajesh ji 👋 — Laraib here from Devacia (https://www.devacia.com). I was reviewing Gurugram Precision Valves and noticed your product pages don't have a direct B2B RFQ specification form. We engineer custom B2B Product Catalogues & RFQ Portals for Delhi NCR manufacturers. May I share a quick 1-page visual preview for your team?"
+      },
+      {
+        id: 102,
+        stack_id: 'hvac_contractors',
+        name: 'LoneStar Comfort Air & Heating LLC',
+        country: 'USA',
+        city: 'Dallas, TX',
+        website_status: 'has_website',
+        website_url: 'https://lonestarcomforttx.com',
+        email: 'mike@lonestarcomforttx.com',
+        phone: '+1 214-555-0184',
+        contact_name: 'Mike Henderson (Owner)',
+        verification_score: 94,
+        badges: ['Website mailto: Verified', 'LinkedIn Owner Matched', 'BBB & Yelp Corroborated', 'Free DNS MX Active'],
+        ui_ux_gap: 'Homepage hero has no instant quote/estimate calculator and no online service-slot booking widget for emergency AC repair.',
+        ux_score: 58,
+        mobile_score: 49,
+        ticket: '$2,500–$4,500 USD',
+        status: 'approved',
+        email_subject: "quick idea for LoneStar Comfort Air's online booking & quote flow",
+        email_body: "Hi Mike,\n\nI was reviewing LoneStar Comfort Air & Heating in Dallas and noticed your website doesn't display an instant quote calculator or direct service-slot booking widget above the fold.\n\nWhen Dallas homeowners search for urgent HVAC service on mobile, a 3-step quote and appointment funnel captures high-intent jobs before they call the next contractor.\n\nAt Devacia, we build Conversion Websites + 3-Step Instant Quote & Booking Funnels ($2,500–$4,500 fixed scope with 100% code ownership).\n\nWould a short 2-minute walkthrough tailored to LoneStar Comfort Air be useful to review?\n\nBest regards,\nLaraib Asjad | Founder, Devacia\nhello@devacia.com | https://www.devacia.com",
+        whatsapp_body: null
+      },
+      {
+        id: 103,
+        stack_id: 'd2c_etsy_ecommerce',
+        name: 'Austin Heritage Leatherworks (Etsy)',
+        country: 'USA',
+        city: 'Austin, TX',
+        website_status: 'no_website',
+        website_url: null,
+        email: 'studio@austinheritageleather.com',
+        phone: '+1 512-555-0142',
+        contact_name: 'Clara Vance (Founder)',
+        verification_score: 91,
+        badges: ['Etsy Shop (1,420 Reviews)', 'Instagram Bio Email Verified', 'LinkedIn Founder Matched', 'Free DNS MX Active'],
+        ui_ux_gap: 'No standalone website found — selling exclusively on Etsy, losing repeat direct margins and email retargeting ownership.',
+        ux_score: 0,
+        mobile_score: 0,
+        ticket: '$2,500–$4,200 USD',
+        status: 'staging',
+        email_subject: "Austin Heritage Leatherworks standalone D2C storefront idea",
+        email_body: "Hi Clara,\n\nI came across Austin Heritage Leatherworks on Etsy (1,400+ reviews in Austin) and noticed no standalone brand website appeared in search.\n\nFor an established maker brand, relying only on a marketplace caps repeat direct margins and prevents you from owning your customer checkout flow.\n\nAt Devacia, we build custom D2C Ecommerce Storefronts + Admin Panels (similar to our Almina Couture & Eclat luxury commerce builds on devacia.com/about).\n\nWould a quick storefront layout mockup for Austin Heritage Leatherworks be helpful?\n\nBest regards,\nLaraib Asjad | Founder, Devacia\nhello@devacia.com | https://www.devacia.com",
+        whatsapp_body: null
+      },
+      {
+        id: 104,
+        stack_id: 'clinics_healthcare',
+        name: 'Harley Street Skin & Aesthetics Clinic',
+        country: 'UK',
+        city: 'London',
+        website_status: 'has_website',
+        website_url: 'https://harleyskinaesthetics.co.uk',
+        email: 'dr.evans@harleyskinaesthetics.co.uk',
+        phone: '+44 20 7946 0921',
+        contact_name: 'Dr. Sophie Evans (Medical Director)',
+        verification_score: 95,
+        badges: ['Official Domain Email', 'LinkedIn Director Verified', 'Trustpilot & Yell Matched', 'Free DNS MX Active'],
+        ui_ux_gap: 'Treatment pages show procedures without an embedded online consultation slot picker or automated patient intake form.',
+        ux_score: 61,
+        mobile_score: 54,
+        ticket: '£1,800–£3,500 GBP',
+        status: 'approved',
+        email_subject: "quick observation on Harley Street Skin Clinic's patient booking flow",
+        email_body: "Hi Dr. Evans,\n\nI was reviewing Harley Street Skin & Aesthetics Clinic in London and noticed your treatment pages rely on a general contact form rather than a direct consultation slot request flow.\n\nFor patients researching treatments in the evening, an integrated appointment portal significantly reduces drop-off.\n\nAt Devacia, we engineer Clinic Conversion Websites + Automated Patient Booking Portals (£1,800–£3,500 fixed scope).\n\nWould a short example workflow for your clinic be useful to see?\n\nBest regards,\nLaraib Asjad | Founder, Devacia\nhello@devacia.com | https://www.devacia.com",
+        whatsapp_body: null
+      },
+      {
+        id: 105,
+        stack_id: 'clinics_healthcare',
+        name: 'South Delhi Dental & Implant Studio',
+        country: 'India',
+        city: 'New Delhi',
+        website_status: 'no_website',
+        website_url: null,
+        email: 'contact@southdelhidentalstudio.in',
+        phone: '+91 98104 88219',
+        contact_name: 'Dr. Vikram Mehta (Founder)',
+        verification_score: 92,
+        badges: ['Practo & Maps Verified (185 Reviews)', 'LinkedIn Profile Matched', 'India +91 Phone Valid', 'Free DNS MX Active'],
+        ui_ux_gap: '185+ patient reviews on Google Maps and Practo, but no official standalone clinic website to capture direct implant search traffic.',
+        ux_score: 0,
+        mobile_score: 0,
+        ticket: '₹1.2–₹2.2 Lakh',
+        status: 'approved',
+        email_subject: "South Delhi Dental & Implant Studio standalone patient booking website",
+        email_body: "Hi Dr. Mehta,\n\nI noticed South Delhi Dental & Implant Studio has 185+ strong patient reviews in New Delhi, but no official standalone clinic website appeared in search.\n\nWhen patients search for implant specialists on Google, an owned clinic website with treatment pages and direct slot booking builds immediate authority without directory commission fees.\n\nWe build custom Clinic Websites + Patient Appointment Systems at Devacia (₹1.2–₹2.2 Lakh). Would a quick example layout for your studio be useful?\n\nBest regards,\nLaraib Asjad | Founder, Devacia",
+        whatsapp_body: "Hi Dr. Vikram Mehta 👋 — Laraib here from Devacia (https://www.devacia.com). Noticed South Delhi Dental & Implant Studio has 185+ great reviews in New Delhi, but no standalone clinic website for direct patient appointment booking. May I share a quick 1-page clinic website preview we prepared for your practice?"
+      },
+      {
+        id: 106,
+        stack_id: 'restaurants_dining',
+        name: 'Bandra Artisanal Bistro & Roastery',
+        country: 'India',
+        city: 'Mumbai',
+        website_status: 'has_website',
+        website_url: 'https://bandrabistro.in',
+        email: 'reservations@bandrabistro.in',
+        phone: '+91 98201 77432',
+        contact_name: 'Aarav Kapoor (Co-Founder)',
+        verification_score: 93,
+        badges: ['Website mailto: Verified', 'Instagram & Zomato Matched', 'LinkedIn Founder Verified', 'Free DNS MX Active'],
+        ui_ux_gap: 'Website shows a PDF menu with no live table reservation engine or pre-order system (similar to what Devacia built for Obsidian).',
+        ux_score: 56,
+        mobile_score: 48,
+        ticket: '₹1.4–₹2.6 Lakh',
+        status: 'staging',
+        email_subject: "quick idea for Bandra Artisanal Bistro's table reservation flow",
+        email_body: "Hi Aarav,\n\nI was looking at Bandra Artisanal Bistro's website in Mumbai and noticed the menu loads as a static file without a direct table reservation or event booking flow.\n\nWe recently built Obsidian (a luxury dining website fused with live table booking, pre-orders, and back-office reservation management — devacia.com/about).\n\nWould a quick preview of how that reservation flow works for Bandra Artisanal Bistro be useful?\n\nBest regards,\nLaraib Asjad | Founder, Devacia",
+        whatsapp_body: "Hi Aarav 👋 — Laraib from Devacia (https://www.devacia.com). Loved Bandra Artisanal Bistro's vibe in Mumbai! Noticed your website doesn't have a live table booking engine yet. We recently built the Obsidian dining + table reservation system—may I send you a 1-minute preview link?"
+      },
+      {
+        id: 107,
+        stack_id: 'roofing_solar',
+        name: 'Sydney Harbour Solar & Roofing Pty Ltd',
+        country: 'Australia',
+        city: 'Sydney, NSW',
+        website_status: 'has_website',
+        website_url: 'https://sydneyharboursolar.com.au',
+        email: 'liam@sydneyharboursolar.com.au',
+        phone: '+61 2 9876 5432',
+        contact_name: 'Liam O’Connor (Director)',
+        verification_score: 90,
+        badges: ['Website mailto: Verified', 'Hipages & YellowPages AU Matched', 'LinkedIn Director Verified', 'Free DNS MX Active'],
+        ui_ux_gap: 'No interactive roof/solar quote estimator on the homepage; mobile CTA requires scrolling past 4 text blocks.',
+        ux_score: 59,
+        mobile_score: 47,
+        ticket: 'A$3,000–A$5,500 AUD',
+        status: 'approved',
+        email_subject: "quick observation on Sydney Harbour Solar's quote estimator flow",
+        email_body: "Hi Liam,\n\nI was reviewing Sydney Harbour Solar & Roofing's website and noticed mobile visitors don't have an interactive roof/solar quote estimator above the fold.\n\nFor NSW homeowners comparing quotes, a guided 3-step postcode and roof-type calculator doubles enquiry completion.\n\nAt Devacia, we build Conversion Websites + Automated Inspection & Quote Funnels (A$3,000–A$5,500 fixed scope).\n\nWould a quick example workflow for Sydney Harbour Solar be useful?\n\nBest regards,\nLaraib Asjad | Founder, Devacia",
+        whatsapp_body: null
+      },
+      {
+        id: 108,
+        stack_id: 'real_estate_developers',
+        name: 'Noida Expressway Commercial Realty',
+        country: 'India',
+        city: 'Noida',
+        website_status: 'has_website',
+        website_url: 'https://noidaexpresswayrealty.in',
+        email: 'ankit.verma@noidaexpresswayrealty.in',
+        phone: '+91 98180 33210',
+        contact_name: 'Ankit Verma (Director)',
+        verification_score: 94,
+        badges: ['Official Domain Email', 'LinkedIn Director Verified', 'Google Maps Verified', 'Free DNS MX Active'],
+        ui_ux_gap: 'Project listings lack interactive floor-plan filtering, automated site-visit scheduling, and CRM lead routing.',
+        ux_score: 51,
+        mobile_score: 45,
+        ticket: '₹1.8–₹3.0 Lakh',
+        status: 'approved',
+        email_subject: "quick idea for Noida Expressway Realty's site-visit booking funnel",
+        email_body: "Hi Ankit,\n\nI was reviewing Noida Expressway Commercial Realty and noticed project pages don't include an interactive site-visit scheduler or unit filter.\n\nWe build custom Real Estate Showcase Portals + Automated CRM Lead Routing at Devacia (₹1.8–₹3.0 Lakh).\n\nWould a short example portal walkthrough be helpful?\n\nBest regards,\nLaraib Asjad | Founder, Devacia",
+        whatsapp_body: "Hi Ankit ji 👋 — Laraib from Devacia (https://www.devacia.com). I was reviewing Noida Expressway Commercial Realty's site and noticed project pages don't have an automated site-visit booking & CRM filter. May I share a quick demo of our Real Estate Lead Portal?"
+      },
+      {
+        id: 109,
+        stack_id: 'wedding_banquets',
+        name: 'Royal Heritage Banquet & Lawn',
+        country: 'India',
+        city: 'Delhi NCR',
+        website_status: 'no_website',
+        website_url: null,
+        email: 'events@royalheritagebanquet.in',
+        phone: '+91 98115 66789',
+        contact_name: 'Karan Malhotra (Owner)',
+        verification_score: 89,
+        badges: ['WedMeGood & Justdial Verified', 'Instagram Business Matched', 'India +91 Phone Valid', 'Free DNS MX Active'],
+        ui_ux_gap: 'Listed on WedMeGood and Instagram with 300+ event photos, but no standalone venue website with an auspicious wedding-date availability checker.',
+        ux_score: 0,
+        mobile_score: 0,
+        ticket: '₹1.2–₹2.4 Lakh',
+        status: 'staging',
+        email_subject: "Royal Heritage Banquet standalone date-availability & booking website",
+        email_body: "Hi Karan,\n\nI saw Royal Heritage Banquet & Lawn's portfolio in Delhi NCR and noticed you don't have a standalone venue website with an event-date availability & package calculator.\n\nWe build Luxury Venue Websites + Date-Availability Booking Funnels at Devacia (₹1.2–₹2.4 Lakh). Would a quick visual mockup be useful?",
+        whatsapp_body: "Hi Karan ji 👋 — Laraib from Devacia (https://www.devacia.com). Saw Royal Heritage Banquet's photos in Delhi NCR! Noticed you don't have an official venue website where families can check wedding date availability & request packages directly. May I send a 1-page preview?"
+      },
+      {
+        id: 110,
+        stack_id: 'gyms_fitness',
+        name: 'Koramangala Strength & Pilates Collective',
+        country: 'India',
+        city: 'Bengaluru',
+        website_status: 'has_website',
+        website_url: 'https://koramangalafitness.in',
+        email: 'neha@koramangalafitness.in',
+        phone: '+91 98450 11223',
+        contact_name: 'Neha Rao (Founder)',
+        verification_score: 95,
+        badges: ['Official Domain Email', 'Instagram & Maps Verified', 'LinkedIn Founder Matched', 'Free DNS MX Active'],
+        ui_ux_gap: 'Class programmes are listed without a 1-click trial-pass booking flow or automated staff follow-up dashboard (like Fitniya).',
+        ux_score: 62,
+        mobile_score: 55,
+        ticket: '₹1.0–₹1.8 Lakh',
+        status: 'approved',
+        email_subject: "quick idea for Koramangala Strength's trial-pass booking flow",
+        email_body: "Hi Neha,\n\nI was reviewing Koramangala Strength & Pilates Collective in Bengaluru and noticed your class pages don't connect trial-pass requests into a direct booking calendar.\n\nWe built Fitniya & Yoglivya's wellness conversion platforms at Devacia (devacia.com/industries) to turn Instagram and search visitors into booked trials.\n\nWould a quick walkthrough of how that flow works be useful?",
+        whatsapp_body: "Hi Neha 👋 — Laraib from Devacia (https://www.devacia.com). Checked out Koramangala Strength & Pilates in Bengaluru! We built the Fitniya wellness & trial-booking platform and noticed a quick way to streamline your mobile trial-pass bookings. Open to a 1-min preview?"
+      },
+      {
+        id: 111,
+        stack_id: 'car_rental_fleet',
+        name: 'Manchester Executive Chauffeur & Fleet Ltd',
+        country: 'UK',
+        city: 'Manchester',
+        website_status: 'has_website',
+        website_url: 'https://manchesterexecfleet.co.uk',
+        email: 'bookings@manchesterexecfleet.co.uk',
+        phone: '+44 161 496 0311',
+        contact_name: 'Oliver Grant (Managing Director)',
+        verification_score: 92,
+        badges: ['Website mailto: Verified', 'Yell & Trustpilot Matched', 'LinkedIn MD Verified', 'Free DNS MX Active'],
+        ui_ux_gap: 'Fleet page displays vehicle photos without an instant pickup/drop-off fare & availability calculator.',
+        ux_score: 57,
+        mobile_score: 50,
+        ticket: '£1,800–£3,200 GBP',
+        status: 'approved',
+        email_subject: "quick idea for Manchester Executive Fleet's instant booking calculator",
+        email_body: "Hi Oliver,\n\nI was reviewing Manchester Executive Chauffeur & Fleet's website and noticed corporate visitors can't calculate instant route rates or reserve vehicles online.\n\nAt Devacia, we engineer Direct Fleet Availability & Instant Booking Engines (£1,800–£3,200 fixed scope).\n\nWould a short example workflow for your fleet be useful?\n\nBest regards,\nLaraib Asjad | Founder, Devacia",
+        whatsapp_body: null
+      }
+    ];
+
+    let activeMarket = 'all';
+    let activeWebsiteFilter = 'all';
+    let selectedStackId = 'b2b_manufacturing';
+    let selectedStagingLeadId = 101;
+
+
+    function copyPromptToast(msg) {
+      showToast(msg);
+    }
+
+    function showToast(msg) {
+      const banner = document.getElementById('toastBanner');
+      const text = document.getElementById('toastText');
+      if (banner && text) {
+        text.textContent = msg;
+        banner.classList.remove('hidden');
+      }
+    }
+
+    function hideToast() {
+      const banner = document.getElementById('toastBanner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    const FLOW_NODES = {
+      node1: {
+        stage: 'STAGE 1 • CAMPAIGN INPUT & MARKET RULES',
+        title: 'Country & Website Mode Selector (/campaigns/new)',
+        desc: 'Operator selects target country (USA, UK, Australia, or India) and Website Filter (No Website vs. Has Website). International campaigns automatically lock WhatsApp OFF (Email-Only), while India campaigns enable Dual-Channel Email + WhatsApp.',
+        api: 'POST /api/campaigns'
+      },
+      node2a: {
+        stage: 'STAGE 1A • INTERNATIONAL FREE DISCOVERY',
+        title: 'US / UK / Australia Country-Specific Platforms',
+        desc: 'Queries OpenStreetMap Overpass/Nominatim API + DuckDuckGo HTML search across Etsy Storefronts (site:etsy.com/shop), Yelp, BBB, Angi (US), Yell, Checkatrade, Trustpilot (UK), and Hipages, TrueLocal, YellowPages AU (Australia).',
+        api: 'providers/free_discovery_provider.py'
+      },
+      node2b: {
+        stage: 'STAGE 1B • INDIA PRIORITY FREE DISCOVERY',
+        title: 'India All-Channel Priority Stack',
+        desc: 'Executes discovery in strict commercial priority: 1. LinkedIn Companies -> 2. Instagram Business -> 3. IndiaMART & TradeIndia -> 4. Google Maps / OSM -> 5. Justdial, Practo, Sulekha & WedMeGood.',
+        api: 'providers/free_discovery_provider.py'
+      },
+      node3: {
+        stage: 'STAGE 2 • WEBSITE PRESENCE DECISION GATE',
+        title: 'Official Domain vs. Marketplace/Directory Classifier',
+        desc: 'Automatically strips 45+ directory and marketplace domains (Etsy, IndiaMART, Checkatrade, Yelp, Justdial, Facebook, Instagram) so marketplace-only sellers are routed to the No-Website branch unless a verified standalone domain exists.',
+        api: 'core/lead_quality.py :: clean_website_url()'
+      },
+      node3a: {
+        stage: 'BRANCH A • NO-WEBSITE STANDALONE PITCH',
+        title: 'No-Website Opportunity Qualification',
+        desc: 'Verifies via follow-up search that no official domain exists, scores business review/rating activity, and matches a Launch-Ready Conversion Website, Standalone D2C Storefront, or B2B RFQ Catalogue.',
+        api: 'worker.py :: _qualify_no_website_business()'
+      },
+      node3b: {
+        stage: 'BRANCH B • HAS-WEBSITE CRAWL & SCREENSHOT',
+        title: '15-Page Crawler + Desktop & Mobile Screenshot Capture',
+        desc: 'Visits the official website, crawls up to 15 priority pages (/contact, /about, /book, /quote, /products), captures Desktop (1440x900) and Mobile (390x844) UI/UX Screenshots, and queries the keyless Google PageSpeed v5 API.',
+        api: 'engines/website_intelligence.py'
+      },
+      node4: {
+        stage: 'STAGE 2B • UI/UX AUDIT & DEVACIA OFFER MATCHER',
+        title: 'Missing Booking / Reservation / RFQ Detector',
+        desc: 'Inspects DOM markup and screenshots for missing online booking/reservation widgets, missing instant quote calculators, missing B2B RFQ forms, and weak mobile CTAs, then maps the exact Devacia offer and local currency range.',
+        api: 'core/discovery.py :: match_devacia_offer()'
+      },
+      node5: {
+        stage: 'STAGE 3 • MULTI-SOURCE CONTACT VERIFICATION',
+        title: '4-Layer Contact Accuracy Engine (0–100 Score)',
+        desc: 'Cross-verifies contact accuracy across (1) Website mailto:/tel:/JSON-LD, (2) LinkedIn Owner/Founder/MD profile snippets, (3) Directory phone format (+1/+44/+61/+91), and (4) Free Python Socket DNS/MX domain resolution.',
+        api: 'engines/outreach_dispatcher.py :: verify_lead_contact_multisource()'
+      },
+      node6: {
+        stage: 'STAGE 4 • AI PERSONALIZED OUTREACH COMPOSER',
+        title: '4-Part Email + India WhatsApp Draft Generator',
+        desc: 'Uses Groq Free Tier (Qwen 3 27B) + deterministic fallback to write hyper-specific outreach using the 4-part formula (Observation -> Relevance -> Devacia Offer -> Small CTA). Generates Email-Only for US/UK/AUS and Email + WhatsApp for India.',
+        api: 'engines/outreach_dispatcher.py :: compose_campaign_outreach()'
+      },
+      node7: {
+        stage: 'STAGE 5 • MANDATORY EMPLOYEE STAGING GATE',
+        title: 'Human-in-the-Loop Verification & Copy Editor',
+        desc: 'Employees inspect the captured website screenshots, multi-source contact badges, and AI drafts in the Staging Area. Only after human approval does a lead move into ready_for_outreach inside its Industry Stack.',
+        api: 'POST /api/outreach/approve'
+      },
+      node8: {
+        stage: 'STAGE 6 • 10 INDUSTRY OUTREACH CAMPAIGN STACKS',
+        title: 'Industry-Segmented Launch Stacks (01 to 10)',
+        desc: 'Groups approved leads into 10 dedicated industry stacks (B2B Manufacturing, Clinics, Restaurants, HVAC, Roofing/Solar, D2C/Etsy, Real Estate, Banquets, Gyms, Car Rental) for 1-click batch execution.',
+        api: 'GET /api/outreach/stacks'
+      },
+      node9a: {
+        stage: 'STAGE 7A • HOSTINGER WEBMAIL SMTP DISPATCHER',
+        title: '1-Click Email Delivery via Hostinger SMTP (All Markets)',
+        desc: 'Connects to smtp.hostinger.com (SSL 465 / STARTTLS 587) using standard Python smtplib with Multi-Mailbox Round-Robin Rotation and 45–90s jitter so large campaigns deliver safely into primary inboxes.',
+        api: 'POST /api/outreach/launch (Hostinger SMTP)'
+      },
+      node9b: {
+        stage: 'STAGE 7B • PYTHON PYWHATKIT WHATSAPP DISPATCHER',
+        title: '1-Click WhatsApp Delivery via pywhatkit (India Only)',
+        desc: 'Dispatches approved +91 WhatsApp messages via pywhatkit.sendwhatmsg_instantly (or queues them for scripts/whatsapp_pywhatkit_runner.py on the operator PC) with 35–65s anti-ban delays.',
+        api: 'GET /api/outreach/whatsapp-queue + pywhatkit'
+      }
+    };
+
+    function selectFlowNode(nodeKey) {
+      const info = FLOW_NODES[nodeKey];
+      if (!info) return;
+      document.getElementById('flowNodeStage').textContent = info.stage;
+      document.getElementById('flowNodeTitle').textContent = info.title;
+      document.getElementById('flowNodeDesc').textContent = info.desc;
+      document.getElementById('flowNodeApi').textContent = 'Module: ' + info.api;
+    }
+
+    function switchMockupScreen(num) {
+      [1, 2, 3, 4].forEach(n => {
+        const sc = document.getElementById('mockupScreen' + n);
+        const bt = document.getElementById('mockBtn' + n);
+        if (sc) sc.classList.toggle('hidden', n !== num);
+        if (bt) {
+          bt.className = (n === num)
+            ? 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-purple-600 text-white'
+            : 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-zinc-400 hover:text-white';
+        }
+      });
+    }
+
+    function scrollToSection(id) {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function switchMainTab(tab) {
+      const views = ['flowmock', 'stacks', 'staging', 'arch', 'plan'];
+      const btns = {
+        flowmock: 'tabBtnFlowMock',
+        stacks: 'tabBtnStacks',
+        staging: 'tabBtnStaging',
+        arch: 'tabBtnArch',
+        plan: 'tabBtnPlan'
+      };
+      views.forEach(v => {
+        const el = document.getElementById('view' + v.charAt(0).toUpperCase() + v.slice(1));
+        if (el) el.classList.toggle('hidden', v !== tab);
+        const b = document.getElementById(btns[v]);
+        if (b) {
+          if (v === tab) {
+            b.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-purple-600 text-white';
+          } else {
+            b.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-white';
+          }
+        }
+      });
+      renderAll();
+    }
+
+    function setMarketFilter(mkt) {
+      activeMarket = mkt;
+      ['all', 'India', 'USA', 'UK', 'Australia'].forEach(code => {
+        const id = code === 'all' ? 'mktAll' : 'mkt' + code;
+        const btn = document.getElementById(id);
+        if (btn) {
+          btn.className = (code === mkt)
+            ? 'px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-purple-600/20 border-purple-500 text-white'
+            : 'px-3 py-1.5 rounded-lg text-xs font-semibold border transition bg-zinc-900 border-zinc-800 text-zinc-300 hover:text-white';
+        }
+      });
+      renderAll();
+    }
+
+    function setWebsiteFilter(wf) {
+      activeWebsiteFilter = wf;
+      const map = { all: 'webAll', no_website: 'webNo', has_website: 'webHas' };
+      Object.entries(map).forEach(([k, id]) => {
+        const btn = document.getElementById(id);
+        if (btn) {
+          btn.className = (k === wf)
+            ? 'px-2.5 py-1 rounded-md text-xs font-medium border transition bg-zinc-800 border-zinc-500 text-white'
+            : 'px-2.5 py-1 rounded-md text-xs font-medium border transition bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white';
+        }
+      });
+      renderAll();
+    }
+
+    function getFilteredLeads() {
+      return leadsData.filter(l => {
+        if (activeMarket !== 'all' && l.country !== activeMarket) return false;
+        if (activeWebsiteFilter !== 'all' && l.website_status !== activeWebsiteFilter) return false;
+        return true;
+      });
+    }
+
+    function selectStack(stackId) {
+      selectedStackId = stackId;
+      renderAll();
+    }
+
+    function openLeadInStaging(leadId) {
+      selectedStagingLeadId = leadId;
+      switchMainTab('staging');
+    }
+
+    function selectStagingLead(leadId) {
+      selectedStagingLeadId = leadId;
+      renderStagingView();
+    }
+
+    function approveSingleLead(leadId) {
+      const lead = leadsData.find(l => l.id === leadId);
+      if (!lead) return;
+      const subjInput = document.getElementById('editEmailSubject');
+      const bodyInput = document.getElementById('editEmailBody');
+      const waInput = document.getElementById('editWhatsappBody');
+      if (subjInput) lead.email_subject = subjInput.value;
+      if (bodyInput) lead.email_body = bodyInput.value;
+      if (waInput && lead.country === 'India') lead.whatsapp_body = waInput.value;
+      lead.status = 'approved';
+      showToast(`Approved "${lead.name}" (${lead.country})! Moved from Employee Staging to the Launch Campaign queue.`);
+      renderAll();
+    }
+
+    function approveAllVisibleStaging() {
+      const visible = getFilteredLeads().filter(l => l.status === 'staging');
+      if (!visible.length) {
+        showToast('All visible leads in this filter are already approved or launched.');
+        return;
+      }
+      visible.forEach(l => { l.status = 'approved'; });
+      showToast(`Approved ${visible.length} verified lead(s) and moved them into Ready for Launch!`);
+      renderAll();
+    }
+
+    function approveStackStaging(stackId) {
+      const targets = getFilteredLeads().filter(l => l.stack_id === stackId && l.status === 'staging');
+      if (!targets.length) {
+        showToast('No pending staging leads in this stack.');
+        return;
+      }
+      targets.forEach(l => { l.status = 'approved'; });
+      showToast(`Approved ${targets.length} staged lead(s) in stack! Ready for 1-Click Launch.`);
+      renderAll();
+    }
+
+    function launchStackCampaign(stackId) {
+      const approved = getFilteredLeads().filter(l => l.stack_id === stackId && l.status === 'approved');
+      if (!approved.length) {
+        showToast('Approve at least one staged lead in this stack before clicking Launch Campaign.');
+        return;
+      }
+      let emailsSent = 0;
+      let waSent = 0;
+      approved.forEach(l => {
+        l.status = 'launched';
+        emailsSent += 1;
+        if (l.country === 'India' && l.whatsapp_body) waSent += 1;
+      });
+      const waNote = waSent > 0
+        ? ` + ${waSent} India WhatsApp message(s) dispatched via Python pywhatkit`
+        : ' (International Email-Only policy enforced — 0 WhatsApp sent)';
+      showToast(`🚀 Campaign Launched! Dispatched ${emailsSent} Hostinger SMTP email(s)${waNote}.`);
+      renderAll();
+    }
+
+    function renderStacksView() {
+      const filtered = getFilteredLeads();
+      const stagingTotal = filtered.filter(l => l.status === 'staging').length;
+      const approvedTotal = filtered.filter(l => l.status === 'approved').length;
+      const launchedTotal = filtered.filter(l => l.status === 'launched').length;
+
+      document.getElementById('kpiTotalLeads').textContent = filtered.length;
+      document.getElementById('kpiStagingLeads').textContent = stagingTotal;
+      document.getElementById('kpiApprovedLeads').textContent = approvedTotal;
+      document.getElementById('kpiLaunchedLeads').textContent = launchedTotal;
+      document.getElementById('navStagingCount').textContent = stagingTotal;
+
+      const listEl = document.getElementById('stacksListContainer');
+      listEl.innerHTML = STACKS_META.map(s => {
+        const sLeads = filtered.filter(l => l.stack_id === s.id);
+        const stg = sLeads.filter(l => l.status === 'staging').length;
+        const app = sLeads.filter(l => l.status === 'approved').length;
+        const lnc = sLeads.filter(l => l.status === 'launched').length;
+        const isSelected = s.id === selectedStackId;
+        return `
+          <div onclick="selectStack('${s.id}')" class="p-3.5 rounded-xl border cursor-pointer transition ${isSelected ? 'bg-purple-950/30 border-purple-500' : 'bg-[#121215] border-zinc-800/90 hover:border-zinc-700'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-white">${s.num}. ${s.name}</span>
+              <span class="mono text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">${sLeads.length} leads</span>
+            </div>
+            <p class="text-[11px] text-zinc-400 mt-1 truncate">${s.offer}</p>
+            <div class="flex items-center gap-3 mt-2 text-[10px] font-medium">
+              <span class="text-amber-300">Staging: ${stg}</span>
+              <span class="text-emerald-400 font-bold">Approved: ${app}</span>
+              <span class="text-sky-400">Sent: ${lnc}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const activeMeta = STACKS_META.find(s => s.id === selectedStackId) || STACKS_META[0];
+      const activeLeads = filtered.filter(l => l.stack_id === activeMeta.id);
+      const stgCount = activeLeads.filter(l => l.status === 'staging').length;
+      const appCount = activeLeads.filter(l => l.status === 'approved').length;
+
+      const panelEl = document.getElementById('activeStackPanel');
+      panelEl.innerHTML = `
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-widest text-purple-400">Stack #${activeMeta.num} • Automated Offer Matcher</span>
+            <h3 class="text-lg font-bold text-white mt-0.5">${activeMeta.name}</h3>
+            <p class="text-xs text-emerald-300 mt-0.5">Devacia Offer: ${activeMeta.offer}</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="approveStackStaging('${activeMeta.id}')" class="px-3 py-2 rounded-xl text-xs font-semibold bg-zinc-800 hover:bg-zinc-700 text-white transition">
+              ✓ Approve Staging (${stgCount})
+            </button>
+            <button onclick="launchStackCampaign('${activeMeta.id}')" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-lg shadow-emerald-950/50">
+              🚀 1-Click Launch Campaign (${appCount} Approved)
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-3">
+          ${activeLeads.length === 0 ? `
+            <div class="py-10 text-center text-xs text-zinc-500 border border-dashed border-zinc-800 rounded-xl">
+              No leads in Stack #${activeMeta.num} match the current Market/Website filter. Switch to "All Markets" above to view leads.
+            </div>
+          ` : activeLeads.map(l => `
+            <div class="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800/90 space-y-2.5">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-sm font-bold text-white">${l.name}</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">${l.country} • ${l.city}</span>
+                  <span class="text-[10px] px-2 py-0.5 rounded ${l.website_status === 'has_website' ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30' : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'}">
+                    ${l.website_status === 'has_website' ? 'Has Website (Screenshot Audited)' : 'No Website Found'}
+                  </span>
+                </div>
+                <span class="text-[10px] px-2.5 py-1 rounded font-bold uppercase ${l.status === 'approved' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : l.status === 'launched' ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'}">
+                  ${l.status === 'approved' ? '✓ Approved for Launch' : l.status === 'launched' ? '🚀 Dispatched' : '⏳ Needs Employee Review'}
+                </span>
+              </div>
+
+              <p class="text-xs text-zinc-300"><strong>Detected Gap:</strong> ${l.ui_ux_gap}</p>
+
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-zinc-800/70 text-[11px]">
+                <div class="text-zinc-400">
+                  <span class="text-emerald-400 mono">${l.email}</span> • <span class="mono">${l.phone}</span> •
+                  <strong class="text-white">${l.country === 'India' ? 'Channels: Hostinger Email + WhatsApp (pywhatkit)' : 'Channel: Hostinger Email Only'}</strong>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="openLeadInStaging(${l.id})" class="px-2.5 py-1 rounded bg-purple-600/20 border border-purple-500/40 text-purple-200 hover:bg-purple-600 hover:text-white transition text-xs font-semibold">
+                    Inspect Screenshot &amp; Edit Copy &rarr;
+                  </button>
+                </div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderStagingView() {
+      const filtered = getFilteredLeads();
+      const qEl = document.getElementById('stagingQueueList');
+      const inspEl = document.getElementById('stagingInspectorContainer');
+      if (!qEl || !inspEl) return;
+
+      qEl.innerHTML = filtered.map(l => {
+        const active = l.id === selectedStagingLeadId;
+        return `
+          <div onclick="selectStagingLead(${l.id})" class="p-3 rounded-xl border cursor-pointer transition ${active ? 'bg-purple-950/35 border-purple-500' : 'bg-zinc-900/60 border-zinc-800 hover:border-zinc-700'}">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-white truncate">${l.name}</span>
+              <span class="text-[10px] px-1.5 py-0.5 rounded ${l.status === 'approved' ? 'bg-emerald-500/20 text-emerald-300' : l.status === 'launched' ? 'bg-sky-500/20 text-sky-300' : 'bg-amber-500/20 text-amber-300'}">${l.status}</span>
+            </div>
+            <div class="text-[11px] text-zinc-400 mt-1">${l.country} • ${l.city} • Score: ${l.verification_score}/100</div>
+          </div>
+        `;
+      }).join('');
+
+      const lead = filtered.find(l => l.id === selectedStagingLeadId) || filtered[0];
+      if (!lead) {
+        inspEl.innerHTML = `<div class="p-8 text-center text-xs text-zinc-500">No leads match current filter.</div>`;
+        return;
+      }
+
+      inspEl.innerHTML = `
+        <div class="bg-zinc-900/70 border border-zinc-800 rounded-xl p-5 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
+            <div>
+              <div class="flex items-center gap-2">
+                <h3 class="text-base font-bold text-white">${lead.name}</h3>
+                <span class="text-xs px-2 py-0.5 rounded bg-zinc-800 text-emerald-300 mono">${lead.ticket}</span>
+              </div>
+              <p class="text-xs text-zinc-400 mt-0.5">${lead.contact_name} • <span class="mono text-emerald-400">${lead.email}</span> • <span class="mono">${lead.phone}</span></p>
+            </div>
+            <button onclick="approveSingleLead(${lead.id})" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition shadow-lg shadow-emerald-950/50">
+              ✓ Verify &amp; Approve for Launch
+            </button>
+          </div>
+
+          <!-- Multi-Source Contact Verification Badges -->
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400 block mb-2">Multi-Source Contact Verification (${lead.verification_score}/100 Accuracy)</span>
+            <div class="flex flex-wrap gap-2">
+              ${lead.badges.map(b => `<span class="text-[11px] px-2.5 py-1 rounded-md bg-zinc-950 border border-emerald-500/30 text-emerald-300">✓ ${b}</span>`).join('')}
+            </div>
+          </div>
+
+          <!-- Visual UI/UX Screenshot or No-Website Verification Card -->
+          <div class="p-4 rounded-xl bg-zinc-950 border border-zinc-800 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-bold text-purple-300 uppercase tracking-wider">
+                ${lead.website_status === 'has_website' ? `Desktop & Mobile UI/UX Screenshot Audit (${lead.website_url})` : 'No-Website Marketplace/Directory Verification'}
+              </span>
+              ${lead.website_status === 'has_website' ? `<span class="mono text-amber-300">Desktop UX: ${lead.ux_score}/100 • Mobile UX: ${lead.mobile_score}/100</span>` : `<span class="mono text-amber-300">Website Status: NO_WEBSITE</span>`}
+            </div>
+            <p class="text-xs text-zinc-300 leading-relaxed"><strong>Observed Opportunity:</strong> ${lead.ui_ux_gap}</p>
+          </div>
+
+          <!-- Editable Personalized Email (All Markets — Hostinger SMTP) -->
+          <div class="space-y-2">
+            <label class="text-xs font-bold uppercase tracking-wider text-sky-400 block">
+              1. Personalized Outreach Email (Sent via Hostinger SMTP: smtp.hostinger.com:465)
+            </label>
+            <input id="editEmailSubject" value="${lead.email_subject.replace(/"/g, '&quot;')}" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white font-semibold" />
+            <textarea id="editEmailBody" rows="7" class="w-full bg-zinc-950 border border-zinc-800 rounded-lg p-3 text-xs text-zinc-200 mono leading-relaxed">${lead.email_body}</textarea>
+          </div>
+
+          <!-- Editable India WhatsApp Message (pywhatkit) OR International Email-Only Lock -->
+          ${lead.country === 'India' ? `
+            <div class="space-y-2 pt-2 border-t border-zinc-800">
+              <label class="text-xs font-bold uppercase tracking-wider text-emerald-400 block">
+                2. India WhatsApp Message (Dispatched via Python pywhatkit to ${lead.phone})
+              </label>
+              <textarea id="editWhatsappBody" rows="3" class="w-full bg-zinc-950 border border-emerald-500/40 rounded-lg p-3 text-xs text-emerald-100 leading-relaxed">${lead.whatsapp_body || ''}</textarea>
+            </div>
+          ` : `
+            <div class="p-3 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-400">
+              <strong class="text-sky-400">International Email-Only Rule (${lead.country}):</strong> WhatsApp is automatically disabled for ${lead.country} campaigns. Clicking Launch dispatches only the verified Hostinger SMTP email.
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    function renderAll() {
+      renderStacksView();
+      renderStagingView();
+    }
+
+    window.onload = function() {
+      renderAll();
+    };
+  </script>
+</body>
+</html>

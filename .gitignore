@@ -1,8 +1,12 @@
+dist/
+*.tsbuildinfo
 .env
 .env.*
+.env.local
+.env.staging
+.env.production
+*.env
 !.env.example
-!.env.staging
-!.env.production
 node_modules/
 .next/
 __pycache__/

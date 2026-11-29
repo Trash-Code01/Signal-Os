@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "SignalOS WhatsApp & Instagram 1-Click Auto-Sender",
+  "version": "1.1.0",
+  "description": "Automatically dispatches pre-filled WhatsApp and Instagram direct messages launched from SignalOS Outreach Studio.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "https://web.whatsapp.com/*",
+    "https://www.instagram.com/*",
+    "https://ig.me/*"
+  ],
+  "action": {
+    "default_title": "SignalOS Auto-Sender (WA + Insta)",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://www.instagram.com/*",
+        "https://ig.me/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
