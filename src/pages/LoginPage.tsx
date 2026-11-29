@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppStore } from '../lib/store';
 import {
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Lock,
   ArrowRight,
+  UserCheck,
 } from 'lucide-react';
 
 export default function LoginPage() {
@@ -14,14 +15,63 @@ export default function LoginPage() {
 
   const [loadingGoogle, setLoadingGoogle] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [selectedEmail, setSelectedEmail] = useState('ziiziya81@gmail.com');
+  const [isEditingEmail, setIsEditingEmail] = useState(false);
 
-  // Standard Google Auth 1-Click Login
+  // Initialize Google Identity Services (GIS) if available
+  useEffect(() => {
+    const clientId = '991104064928-r9v2tcb04lpgjo412np3tr1riep2gjeq.apps.googleusercontent.com';
+
+    // Inject Google client script
+    if (!document.getElementById('google-gsi-client')) {
+      const script = document.createElement('script');
+      script.id = 'google-gsi-client';
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        try {
+          if ((window as any).google?.accounts?.id) {
+            (window as any).google.accounts.id.initialize({
+              client_id: clientId,
+              callback: (response: any) => {
+                try {
+                  const base64Url = response.credential.split('.')[1];
+                  const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+                  const jsonPayload = decodeURIComponent(
+                    atob(base64)
+                      .split('')
+                      .map((c: string) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+                      .join('')
+                  );
+                  const data = JSON.parse(jsonPayload);
+                  if (data.email) {
+                    setSelectedEmail(data.email);
+                    login(data.email).then(() => navigate('/dashboard'));
+                  }
+                } catch (e) {
+                  console.warn('Failed parsing Google JWT', e);
+                  login('ziiziya81@gmail.com').then(() => navigate('/dashboard'));
+                }
+              },
+            });
+          }
+        } catch (e) {
+          console.warn('GIS Init skipped', e);
+        }
+      };
+      document.body.appendChild(script);
+    }
+  }, [login, navigate]);
+
+  // Standard Google Auth Login
   const handleGoogleAuth = async () => {
     setLoadingGoogle(true);
     setAuthError(null);
 
     try {
-      const res = await login('ayanumohd183@gmail.com');
+      const targetEmail = selectedEmail.trim().toLowerCase() || 'ziiziya81@gmail.com';
+      const res = await login(targetEmail);
       if (res.success) {
         setTimeout(() => {
           setLoadingGoogle(false);
@@ -85,7 +135,7 @@ export default function LoginPage() {
               {loadingGoogle ? (
                 <div className="flex items-center gap-2.5">
                   <div className="w-4 h-4 border-2 border-zinc-800 border-t-transparent rounded-full animate-spin" />
-                  <span>Connecting with Google...</span>
+                  <span>Signing in with Google...</span>
                 </div>
               ) : (
                 <>
@@ -113,14 +163,43 @@ export default function LoginPage() {
               )}
             </button>
 
-            <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-center space-y-1">
+            {/* Account card with instant switch option */}
+            <div className="p-3 rounded-xl bg-zinc-900/60 border border-zinc-800/80 text-center space-y-1.5">
               <div className="flex items-center justify-center gap-1.5 text-xs text-zinc-300 font-medium">
                 <Lock className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Google Auth Verified</span>
               </div>
-              <p className="text-[11px] text-zinc-500 font-mono truncate">
-                Direct Login: ayanumohd183@gmail.com
-              </p>
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-[11px] text-zinc-400 font-mono truncate">
+                  Account: <strong className="text-white">{selectedEmail}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingEmail(!isEditingEmail)}
+                  className="text-[10px] text-indigo-400 hover:text-indigo-300 underline cursor-pointer shrink-0"
+                >
+                  {isEditingEmail ? 'Done' : 'Switch'}
+                </button>
+              </div>
+
+              {isEditingEmail && (
+                <div className="pt-2 flex items-center gap-2">
+                  <input
+                    type="email"
+                    value={selectedEmail}
+                    onChange={(e) => setSelectedEmail(e.target.value)}
+                    placeholder="Enter google email..."
+                    className="flex-1 bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono outline-none focus:border-indigo-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingEmail(false)}
+                    className="px-2.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-xs font-semibold text-white cursor-pointer"
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

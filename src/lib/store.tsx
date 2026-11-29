@@ -699,7 +699,11 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
 
       const isDevaciaHostinger = cleanEmail === 'hello@devacia.com';
-      const isSuperAdminEmail = cleanEmail === 'ayanumohd183@gmail.com' || isDevaciaHostinger;
+      const isSuperAdminEmail =
+        cleanEmail === 'ziiziya81@gmail.com' ||
+        cleanEmail === 'ayanumohd183@gmail.com' ||
+        isDevaciaHostinger ||
+        cleanEmail.endsWith('@devacia.com');
 
       let matchedUser = users.find((u) => u.email.toLowerCase() === cleanEmail);
       let finalUser: Account;

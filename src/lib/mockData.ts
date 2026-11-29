@@ -11,6 +11,15 @@ export const INITIAL_USER: Account = {
 };
 
 export const INITIAL_USERS: Account[] = [
+  {
+    id: 11,
+    email: 'ziiziya81@gmail.com',
+    name: 'Zii Ziya',
+    role: 'super_admin',
+    is_active: true,
+    personal_email_enabled: true,
+    phone_enabled: true,
+  },
   INITIAL_USER,
   {
     id: 10,
