@@ -1,9 +1,9 @@
 import type { Lead, Campaign, Account, ProviderHealth, DealItem, EmailReply, CrmClient, CrmTableSheet, CrmCustomPage } from '../types';
 
 export const INITIAL_USER: Account = {
-  id: 1,
-  email: 'ayanumohd183@gmail.com',
-  name: 'Laraib Asjad',
+  id: 11,
+  email: 'ziiziya81@gmail.com',
+  name: 'Zii Ziya',
   role: 'super_admin',
   is_active: true,
   personal_email_enabled: true,
@@ -11,15 +11,6 @@ export const INITIAL_USER: Account = {
 };
 
 export const INITIAL_USERS: Account[] = [
-  {
-    id: 11,
-    email: 'ziiziya81@gmail.com',
-    name: 'Zii Ziya',
-    role: 'super_admin',
-    is_active: true,
-    personal_email_enabled: true,
-    phone_enabled: true,
-  },
   INITIAL_USER,
   {
     id: 10,

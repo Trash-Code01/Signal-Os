@@ -24,11 +24,11 @@ export default function LoginPage() {
         const client = google.accounts.oauth2.initTokenClient({
           client_id: GOOGLE_CLIENT_ID,
           scope: 'email profile openid',
+          prompt: 'select_account',
           callback: async (tokenResponse: any) => {
             if (tokenResponse.error) {
-              console.warn('Google OAuth response error:', tokenResponse);
-              // Fallback to active session
-              await completeLogin('ziiziya81@gmail.com');
+              console.warn('Google OAuth prompt closed or error:', tokenResponse);
+              setLoading(false);
               return;
             }
 
@@ -44,34 +44,35 @@ export default function LoginPage() {
                 if (res.ok) {
                   const profile = await res.json();
                   if (profile?.email) {
-                    await completeLogin(profile.email);
+                    await completeLogin(profile.email, profile.name);
                     return;
                   }
                 }
               } catch (fetchErr) {
-                console.warn('Failed to fetch Google userinfo, proceeding with auth:', fetchErr);
+                console.warn('Failed to fetch Google userinfo:', fetchErr);
               }
 
-              // Fallback if userinfo fetch was blocked
-              await completeLogin('ziiziya81@gmail.com');
+              setLoading(false);
             }
           },
         });
 
-        client.requestAccessToken();
+        // Force Google Account Chooser so you always choose a fresh account
+        client.requestAccessToken({ prompt: 'select_account' });
       } else {
-        // If GIS library hasn't loaded yet, authenticate directly
-        completeLogin('ziiziya81@gmail.com');
+        setAuthError('Google Sign-In is initializing. Please try again in a moment.');
+        setLoading(false);
       }
     } catch (err) {
-      console.warn('Google Auth popup error, using fallback:', err);
-      completeLogin('ziiziya81@gmail.com');
+      console.warn('Google Auth popup error:', err);
+      setAuthError('Could not open Google sign-in window. Please check pop-up blockers.');
+      setLoading(false);
     }
   };
 
-  const completeLogin = async (email: string) => {
+  const completeLogin = async (email: string, displayName?: string) => {
     try {
-      const res = await login(email);
+      const res = await login(email, displayName);
       if (res.success) {
         navigate('/dashboard');
       } else {
@@ -114,7 +115,7 @@ export default function LoginPage() {
           </div>
 
           {authError && (
-            <div className="text-xs text-rose-300 bg-rose-950/50 border border-rose-800/80 p-3 rounded-xl">
+            <div className="text-xs text-rose-300 bg-rose-950/50 border border-rose-800/80 p-3 rounded-xl text-center">
               {authError}
             </div>
           )}

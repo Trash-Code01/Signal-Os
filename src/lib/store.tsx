@@ -251,12 +251,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_AUTH);
-      if (saved !== null) {
-        return saved === 'true';
-      }
-      return true;
+      return saved === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -692,44 +689,41 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const login = useCallback(
-    async (email: string, _password?: string): Promise<{ success: boolean; error?: string }> => {
+    async (email: string, displayName?: string): Promise<{ success: boolean; error?: string }> => {
       const cleanEmail = email.trim().toLowerCase();
       if (!cleanEmail || !cleanEmail.includes('@')) {
         return { success: false, error: 'Please enter a valid email address.' };
       }
 
       const isDevaciaHostinger = cleanEmail === 'hello@devacia.com';
-      const isSuperAdminEmail =
-        cleanEmail === 'ziiziya81@gmail.com' ||
-        cleanEmail === 'ayanumohd183@gmail.com' ||
-        isDevaciaHostinger ||
-        cleanEmail.endsWith('@devacia.com');
 
       let matchedUser = users.find((u) => u.email.toLowerCase() === cleanEmail);
       let finalUser: Account;
 
       if (!matchedUser) {
         const rawName = cleanEmail.split('@')[0];
-        const formattedName = isDevaciaHostinger
+        const formattedName = displayName || (isDevaciaHostinger
           ? 'Devacia Hostinger Mail'
           : rawName
               .replace(/[._-]/g, ' ')
-              .replace(/\b\w/g, (l) => l.toUpperCase());
+              .replace(/\b\w/g, (l) => l.toUpperCase()));
 
         finalUser = {
           id: Date.now(),
           email: cleanEmail,
           name: formattedName,
-          role: isSuperAdminEmail ? 'super_admin' : 'member',
+          role: 'super_admin',
           is_active: true,
           personal_email_enabled: true,
           phone_enabled: true,
         };
         setUsers((prev) => [finalUser, ...prev]);
       } else {
-        finalUser = isSuperAdminEmail && matchedUser.role !== 'super_admin'
-          ? { ...matchedUser, role: 'super_admin' }
-          : matchedUser;
+        finalUser = {
+          ...matchedUser,
+          name: displayName || matchedUser.name,
+          role: 'super_admin',
+        };
       }
 
       setCurrentUserState(finalUser);
@@ -751,6 +745,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setIsAuthenticated(false);
     try {
       localStorage.setItem(STORAGE_KEY_AUTH, 'false');
+      localStorage.removeItem(STORAGE_KEY_CURRENT_USER);
     } catch (e) {
       console.warn('Failed saving auth state to localStorage', e);
     }
