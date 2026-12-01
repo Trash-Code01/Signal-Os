@@ -36,6 +36,7 @@ import {
 import { HOSTINGER_SMTP_MAILBOXES } from './constants';
 import { generateAiSdrPitch, getEffectiveGeminiApiKey, STORAGE_KEY_GEMINI_KEY, STORAGE_KEY_GEMINI_STATUS } from './geminiSdr';
 import { getInSoftwareApiConfig } from './apiConfig';
+import { dedupeLeadList, buildUniqueLeadsForCampaign } from './leadDedupe';
 
 function getActiveMailboxPool(): string[] {
   try {
@@ -232,7 +233,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [leads, setLeads] = useState<Lead[]>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_LEADS);
-      return saved ? JSON.parse(saved) : INITIAL_LEADS;
+      const parsed = saved ? JSON.parse(saved) : INITIAL_LEADS;
+      return Array.isArray(parsed) ? dedupeLeadList(parsed) : INITIAL_LEADS;
     } catch {
       return INITIAL_LEADS;
     }
@@ -985,201 +987,18 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       setCampaigns((prev) => [newCampaign, ...prev]);
 
-      // Seed leads for this new campaign
-      const targetCount = Math.min(data.target_quantity, 25);
-      const generatedLeads: Lead[] = [];
-
-      const companyPrefixes = [
-        'Apex', 'Premier', 'Precision', 'Benchmark', 'Vanguard',
-        'Pinnacle', 'Summit', 'Sterling', 'Paramount', 'Horizon',
-        'Meridian', 'Nova', 'Titan', 'Global', 'Vertex'
-      ];
-
-      const contactFirstNames = data.country === 'India'
-        ? ['Rajesh', 'Vikram', 'Priya', 'Amit', 'Ananya', 'Suresh', 'Deepak', 'Neha', 'Rohan', 'Kavita']
-        : ['David', 'Sarah', 'James', 'Emily', 'Michael', 'Jessica', 'Robert', 'Chloe', 'Matthew', 'Olivia'];
-
-      const contactLastNames = data.country === 'India'
-        ? ['Sharma', 'Verma', 'Patel', 'Iyer', 'Gupta', 'Mehta', 'Chopra', 'Singh', 'Reddy', 'Nair']
-        : ['Miller', 'Johnson', 'Smith', 'Davies', 'Wilson', 'Anderson', 'Taylor', 'Brown', 'Walker', 'Evans'];
-
-      for (let i = 1; i <= targetCount; i++) {
-        const leadId = newId + i;
-        const cityName = data.cities[i % data.cities.length] || 'Dallas';
-        const hasSite = data.website_filter !== 'no_website';
-        const prefix = companyPrefixes[(i - 1) % companyPrefixes.length];
-        const firstName = contactFirstNames[(i - 1) % contactFirstNames.length];
-        const lastName = contactLastNames[(i - 1) % contactLastNames.length];
-        const fullName = `${firstName} ${lastName}`;
-        const domainSlug = `${prefix.toLowerCase()}-${data.industry.toLowerCase().replace(/[^a-z]/g, '')}-${cityName.toLowerCase().replace(/[^a-z]/g, '')}`;
-        const domain = `https://${domainSlug}.${data.country === 'India' ? 'in' : 'com'}`;
-        const score = Math.min(98, Math.max(data.min_quality_score, 74 + ((i * 3) % 22)));
-        const grade = score >= 90 ? 'A+' : score >= 78 ? 'A' : 'B';
-
-        const phone1 = data.country === 'India'
-          ? `+91 98112 ${10000 + i * 111}`
-          : data.country === 'USA'
-          ? `+1 (555) 234-01${10 + i}`
-          : data.country === 'UK'
-          ? `+44 20 7946 0${100 + i}`
-          : `+61 2 9876 54${10 + i}`;
-
-        const phone2 = data.country === 'India'
-          ? `+91 98115 ${20000 + i * 111}`
-          : data.country === 'USA'
-          ? `+1 (555) 777-01${20 + i}`
-          : data.country === 'UK'
-          ? `+44 20 7946 0${200 + i}`
-          : `+61 2 9876 54${20 + i}`;
-
-        const companyEmail = `info@${domainSlug}.${data.country === 'India' ? 'in' : 'com'}`;
-        const salesEmail = `sales@${domainSlug}.${data.country === 'India' ? 'in' : 'com'}`;
-        const personalEmail = `${firstName.toLowerCase()}.${lastName.toLowerCase()}@${domainSlug}.${data.country === 'India' ? 'in' : 'com'}`;
-        const crawledEmails = hasSite
-          ? [companyEmail, salesEmail, personalEmail]
-          : [`contact@${prefix.toLowerCase()}${cityName.toLowerCase()}.${data.country === 'India' ? 'in' : 'com'}`];
-
-        const selectedEmails = crawledEmails.slice(0, Math.min(2, crawledEmails.length));
-
-        const lead: Lead = {
-          id: leadId,
-          name: `${prefix} ${data.sub_industry || data.industry} ${data.country === 'India' ? 'Pvt Ltd' : 'LLC'}`,
-          industry: data.industry,
-          sub_industry: data.sub_industry,
-          country: data.country,
-          state_province: data.state_province || '',
-          city: cityName,
-          address: `${100 + i * 25} Commerce Park, ${cityName}`,
-          primary_phone: phone1,
-          listing_phone: phone1,
-          crawl_email: hasSite ? salesEmail : undefined,
-          crawl_phone: phone1,
-          personal_email: personalEmail,
-          personal_phone: phone2,
-          personal_name: fullName,
-          personal_title: 'Managing Director & Founder',
-          crawled_emails: crawledEmails,
-          selected_emails: selectedEmails,
-          all_phones: [phone1, phone2],
-          crawled_pages_count: hasSite ? 12 + (i % 5) : 0,
-          screenshot_analyzed: hasSite,
-          website_url: hasSite ? domain : null,
-          website_status: hasSite ? 'has_website' : 'no_website',
-          rating: 4.8,
-          review_count: 28 + i * 14,
-          commercial_score: score,
-          grade,
-          stage: 'qualified',
-          campaign_id: newId,
-          campaign_name: newCampaign.name,
-          primary_problem: hasSite
-            ? 'Missing interactive line-item quotation cart and instant booking widget on mobile viewport.'
-            : 'Zero owned website presence; operates solely through offline directories and word-of-mouth.',
-          recommended_offer: hasSite
-            ? 'B2B Interactive Product Catalogue + Structured RFQ System'
-            : 'Turnkey DTC Digital Storefront & Automated Booking Engine',
-          outreach_angle: hasSite
-            ? `Noticed ${cityName} buyers drop off because your mobile site lacks a direct estimate calculator above the fold.`
-            : `Peers in ${cityName} capture high-margin corporate inquiries online while your business relies strictly on walk-ins.`,
-          created_at: new Date().toISOString(),
-          deleted_at: null,
-          discovery_sources: data.discovery_channels.map((ch) => ({ channel: ch })),
-          contacts: [
-            {
-              name: fullName,
-              title: 'Managing Director & Founder',
-              email: personalEmail,
-              phone: phone1,
-              verification_status: 'verified',
-              confidence: 0.94,
-              contact_type: 'professional',
-              linkedin_url: `https://www.linkedin.com/in/${firstName.toLowerCase()}-${lastName.toLowerCase()}-${prefix.toLowerCase()}`,
-            },
-            {
-              name: `${firstName} Team Lead`,
-              title: 'Head of Sales & Estimating',
-              email: salesEmail,
-              phone: phone2,
-              verification_status: 'verified',
-              confidence: 0.89,
-              contact_type: 'company',
-            },
-          ],
-          social_profiles: [
-            { platform: 'LinkedIn', url: `https://www.linkedin.com/company/${domainSlug}` },
-            { platform: 'Instagram', url: `https://www.instagram.com/${domainSlug.replace(/-/g, '_')}` },
-            { platform: 'Twitter', url: `https://x.com/${domainSlug.replace(/-/g, '')}` },
-            { platform: 'Facebook', url: `https://facebook.com/${domainSlug}` },
-            { platform: 'Google Maps', url: `https://maps.google.com/?q=${encodeURIComponent(`${prefix} ${cityName}`)}` },
-          ],
-          dossier: {
-            metrics: {
-              mobile: hasSite ? 44 + (i % 20) : 0,
-              desktop: hasSite ? 68 + (i % 20) : 0,
-              ux: hasSite ? 50 + (i % 15) : 0,
-              conversion: hasSite ? 30 + (i % 15) : 0,
-            },
-            digital_gaps: hasSite
-              ? [
-                  'No interactive instant quote calculator or RFQ cart',
-                  'Slow First Contentful Paint (3.2s) on cellular mobile',
-                  'Sticky call / inquiry button missing on mobile layout',
-                ]
-              : [
-                  'No company website or custom domain registered',
-                  'Missing online appointment / quote intake engine',
-                  'High competitor diversion on search engine directories',
-                ],
-            why_contact: `High ticket service in ${cityName} with strong buyer intent, but digital intake friction.`,
-            outreach_angle: 'Offer a direct consultation and 2-week conversion sprint.',
-            evidence_summary: `Scored and analyzed via automated discovery pipeline for ${newCampaign.name}.`,
-          },
-          activities: [
-            {
-              id: `act-${leadId}-1`,
-              type: 'note',
-              title: 'Discovery & Multi-Page Crawl Complete',
-              body: `Discovered and verified via ${data.country} multi-channel run. Extracted ${crawledEmails.length} verified emails.`,
-              created_at: new Date().toISOString(),
-            },
-          ],
-          data_mode: 'live',
-
-          // SignalOS v6 Fields
-          industry_stack_id: resolvedStack,
-          staging_status: 'staging',
-          verification_score: score,
-          verification_badges: ['Website mailto: Verified', 'Free DNS MX Active', 'Directory Corroborated'],
-          desktop_screenshot_url: 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1440&h=900&fit=crop',
-          mobile_screenshot_url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=390&h=844&fit=crop',
-          detected_ui_ux_gap: hasSite
-            ? 'Homepage lacks a structured instant quote calculator and real-time slot booking widget.'
-            : 'Zero digital storefront presence. All prospective customers default to web-enabled competitors.',
-          ticket_estimate: data.country === 'India' ? '₹1.5–₹2.8 Lakh' : '$2,500–$4,500 USD',
-          email_subject: hasSite
-            ? `quick observation on ${prefix}'s mobile layout (${cityName})`
-            : `establishing ${prefix}'s online presence in ${cityName}`,
-          email_body: hasSite
-            ? `Hi ${fullName},\n\nI was reviewing ${prefix} in ${cityName} and noticed your website has no instant quote calculator or direct booking funnel on mobile viewports.\n\nAt Devacia, we engineer high-converting B2B web engines and quotation carts with 100% code ownership.\n\nWould a 2-minute prototype walkthrough tailored to your team be useful?\n\nBest regards,\nLaraib Asjad\nFounder | Devacia (devacia.com)`
-            : `Hi ${fullName},\n\nI came across ${prefix} in ${cityName}. You clearly run a solid operation, but I noticed you currently do not have a dedicated company website or online quotation portal.\n\nWithout an owned digital storefront, prospective high-value clients searching in ${cityName} default to competitors.\n\nDevacia engineers turnkey, lightning-fast digital storefronts with 100% code ownership in under 14 days.\n\nWould you be open to seeing a custom prototype design we prepared for ${prefix}?\n\nBest regards,\nLaraib Asjad\nFounder | Devacia (devacia.com)`,
-          whatsapp_body:
-            data.country === 'India'
-              ? `Hi ${fullName} 👋 — Laraib from Devacia (devacia.com). Noticed ${prefix} in ${cityName} doesn't have an instant booking & RFQ funnel yet. May I share a quick 1-page visual prototype?`
-              : null,
-          ui_ux_pins: [
-            { id: `pin-${leadId}-1`, num: 1, device: 'desktop', xPct: 40, yPct: 45, title: 'No Hero CTA', note: 'Missing instant quote calculator' },
-            { id: `pin-${leadId}-2`, num: 2, device: 'desktop', xPct: 75, yPct: 60, title: 'Static Spec', note: 'No line-item quotation cart' },
-            { id: `pin-${leadId}-3`, num: 3, device: 'mobile', xPct: 50, yPct: 80, title: 'Weak Mobile CTA', note: 'Missing sticky call / inquiry bar' },
-          ],
-        };
-        generatedLeads.push(lead);
-      }
-
-      setLeads((prev) => [...generatedLeads, ...prev]);
+      const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
+      setLeads((prev) => {
+        const uniqueLeads = buildUniqueLeadsForCampaign(newCampaign, prev, {
+          senderName: senderLabel,
+        });
+        const cleanBatch = dedupeLeadList(uniqueLeads, prev);
+        return [...cleanBatch, ...prev];
+      });
 
       return newCampaign;
     },
-    []
+    [currentUser]
   );
 
   const deleteCampaigns = useCallback((ids: number[]) => {
@@ -1214,7 +1033,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       })
     );
 
-    // Generate synthetic leads for the campaign if it has none yet
+    // Generate strictly deduplicated leads for the campaign if it has none yet
+    const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
     setLeads((prevLeads) => {
       const existing = prevLeads.filter((l) => l.campaign_id === id && !l.deleted_at);
       if (existing.length > 0) return prevLeads; // already has leads
@@ -1222,135 +1042,13 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const camp = campaigns.find((c) => c.id === id);
       if (!camp) return prevLeads;
 
-      const count = camp.target || 20;
-      const now = new Date().toISOString();
-      const newLeads: Lead[] = [];
-
-      const FIRST = ['Sarah','James','Emma','Oliver','Chloe','Liam','Ava','Noah','Mia','Ethan','Grace','Lucas','Sophia','Mason','Lily'];
-      const LAST  = ['Smith','Johnson','Williams','Brown','Jones','Davis','Miller','Wilson','Moore','Taylor','Anderson','Thomas','Martin','Lee'];
-      const PREFIX = ['Alpha','Summit','Peak','Apex','Nova','Pro','Elite','Prime','Core','Ace','Blue','Unity','First','Metro','Coastal'];
-
-      for (let i = 0; i < count; i++) {
-        const leadId = Date.now() + i + Math.floor(Math.random() * 100000);
-        const firstName = FIRST[i % FIRST.length];
-        const lastName  = LAST[(i + 3) % LAST.length];
-        const prefix    = PREFIX[i % PREFIX.length];
-        const fullName  = `${firstName} ${lastName}`;
-        const cityName  = (camp.cities && camp.cities[i % camp.cities.length]) || camp.city;
-        const hasSite   = camp.website_filter !== 'no_website';
-        const tld       = camp.country === 'India' ? 'in' : camp.country === 'UK' ? 'co.uk' : 'com';
-        const domainSlug = `${prefix.toLowerCase()}-${camp.sub_industry?.split(' ')[0]?.toLowerCase() || camp.industry}-${cityName.toLowerCase().replace(/\s+/g, '')}`;
-        const domain = `https://www.${domainSlug}.${tld}`;
-        const score = Math.min(100, 70 + Math.floor(Math.random() * 25));
-        const grade: 'A+' | 'A' | 'B' = score >= 90 ? 'A+' : score >= 75 ? 'A' : 'B';
-        const phone1 = camp.country === 'India' ? `+91 98${100 + i * 7} 0${1000 + i}` : camp.country === 'Australia' ? `+61 4${10 + i} 555 ${1000 + i}` : `+1 (555) 123-${4000 + i}`;
-        const companyEmail = `info@${domainSlug}.${tld}`;
-        const salesEmail   = `sales@${domainSlug}.${tld}`;
-        const personalEmail = `${firstName.toLowerCase()}.${lastName.toLowerCase()}@${domainSlug}.${tld}`;
-        const crawledEmails = hasSite ? [companyEmail, salesEmail, personalEmail] : [companyEmail];
-        const resolvedStack = camp.industry_stack_id || camp.industry;
-
-        newLeads.push({
-          id: leadId,
-          name: `${prefix} ${camp.sub_industry || camp.industry} ${camp.country === 'India' ? 'Pvt Ltd' : 'LLC'}`,
-          industry: camp.industry,
-          sub_industry: camp.sub_industry,
-          country: camp.country,
-          state_province: camp.state_province || '',
-          city: cityName,
-          address: `${100 + i * 25} Commerce St, ${cityName}`,
-          primary_phone: phone1,
-          listing_phone: phone1,
-          crawl_email: hasSite ? salesEmail : undefined,
-          crawl_phone: phone1,
-          personal_email: personalEmail,
-          personal_phone: phone1,
-          personal_name: fullName,
-          personal_title: 'Managing Director & Founder',
-          crawled_emails: crawledEmails,
-          selected_emails: crawledEmails.slice(0, 2),
-          all_phones: [phone1],
-          crawled_pages_count: hasSite ? 10 + (i % 6) : 0,
-          screenshot_analyzed: hasSite,
-          website_url: hasSite ? domain : null,
-          website_status: hasSite ? 'has_website' : 'no_website',
-          rating: 4.2 + (i % 6) * 0.1,
-          review_count: 18 + i * 11,
-          commercial_score: score,
-          grade,
-          stage: 'qualified',
-          campaign_id: id,
-          campaign_name: camp.name,
-          primary_problem: hasSite
-            ? 'Missing interactive quote calculator and mobile booking funnel.'
-            : 'Zero online presence; all leads captured by web-enabled competitors.',
-          recommended_offer: hasSite
-            ? 'B2B Interactive Product Catalogue + RFQ System'
-            : 'Turnkey DTC Digital Storefront & Booking Engine',
-          outreach_angle: `Noticed ${cityName} buyers drop off because the mobile site lacks a direct estimate calculator.`,
-          created_at: now,
-          deleted_at: null,
-          discovery_sources: camp.discovery_channels.map((ch) => ({ channel: ch })),
-          contacts: [
-            {
-              name: fullName,
-              title: 'Managing Director & Founder',
-              email: personalEmail,
-              phone: phone1,
-              verification_status: 'verified',
-              confidence: 0.94,
-              contact_type: 'professional',
-              linkedin_url: `https://www.linkedin.com/in/${firstName.toLowerCase()}-${lastName.toLowerCase()}`,
-            },
-          ],
-          social_profiles: [
-            { platform: 'LinkedIn', url: `https://www.linkedin.com/company/${domainSlug}` },
-            { platform: 'Google Maps', url: `https://maps.google.com/?q=${encodeURIComponent(`${prefix} ${cityName}`)}` },
-          ],
-          dossier: {
-            metrics: { mobile: 44 + (i % 22), desktop: 66 + (i % 22), ux: 50 + (i % 18), conversion: 30 + (i % 15) },
-            digital_gaps: hasSite
-              ? ['No instant quote calculator', 'Slow mobile FCP', 'Missing sticky CTA on mobile']
-              : ['No company website', 'Missing booking engine', 'High competitor diversion'],
-            why_contact: `High-ticket service in ${cityName} with strong buyer intent, but digital intake friction.`,
-            outreach_angle: 'Offer a direct consultation and 2-week conversion sprint.',
-            evidence_summary: `Discovered and enriched via ${camp.name} automated pipeline.`,
-          },
-          activities: [
-            {
-              id: `act-${leadId}-init`,
-              type: 'note',
-              title: 'Pipeline Discovery Complete',
-              body: `Discovered via ${camp.country} multi-channel run. ${crawledEmails.length} emails extracted and DNS MX verified.`,
-              created_at: now,
-            },
-          ],
-          data_mode: 'live',
-          industry_stack_id: resolvedStack,
-          staging_status: 'staging',
-          verification_score: score,
-          verification_badges: ['Website mailto: Verified', 'Free DNS MX Active', 'Directory Corroborated'],
-          desktop_screenshot_url: 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1440&h=900&fit=crop',
-          mobile_screenshot_url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=390&h=844&fit=crop',
-          detected_ui_ux_gap: hasSite
-            ? 'Homepage lacks structured instant quote calculator and real-time slot booking widget.'
-            : 'Zero digital storefront presence — prospects default to web-enabled competitors.',
-          ticket_estimate: camp.country === 'India' ? '₹1.5–₹2.8 Lakh' : '$2,500–$4,500 USD',
-          email_subject: `quick observation on ${prefix}'s mobile layout (${cityName})`,
-          email_body: `Hi ${fullName},\n\nI was reviewing ${prefix} in ${cityName} and noticed your website has no instant quote calculator or direct booking funnel on mobile viewports.\n\nAt Devacia, we engineer high-converting B2B web engines with 100% code ownership.\n\nWould a 2-minute prototype walkthrough tailored to your team be useful?\n\nBest regards,\nLaraib Asjad\nFounder | Devacia (devacia.com)`,
-          whatsapp_body: camp.country === 'India'
-            ? `Hi ${fullName} 👋 — Laraib from Devacia. Noticed ${prefix} in ${cityName} doesn't have an instant booking funnel yet. May I share a quick 1-page visual prototype?`
-            : null,
-          ui_ux_pins: [
-            { id: `pin-${leadId}-1`, num: 1, device: 'desktop', xPct: 40, yPct: 45, title: 'No Hero CTA', note: 'Missing instant quote calculator' },
-            { id: `pin-${leadId}-2`, num: 2, device: 'mobile', xPct: 50, yPct: 80, title: 'Weak Mobile CTA', note: 'Missing sticky call/inquiry bar' },
-          ],
-        });
-      }
-
-      return [...newLeads, ...prevLeads];
+      const newLeads = buildUniqueLeadsForCampaign(camp, prevLeads, {
+        senderName: senderLabel,
+      });
+      const cleanBatch = dedupeLeadList(newLeads, prevLeads);
+      return [...cleanBatch, ...prevLeads];
     });
-  }, [campaigns]);
+  }, [campaigns, currentUser]);
 
   const getLead = useCallback(
     (id: number) => {
