@@ -56,6 +56,7 @@ export default function SettingsPage() {
     setGeminiApiStatus,
     geminiUsageCount,
     setIsApiKeyModalOpen,
+    syncHostingerReplies,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<'api_keys' | 'smtp' | 'roles' | 'system'>('api_keys');
@@ -71,7 +72,7 @@ export default function SettingsPage() {
   const [geminiTestResult, setGeminiTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const [isTestingSmtp, setIsTestingSmtp] = useState(false);
-  const [smtpTestResult, setSmtpTestResult] = useState<string | null>(null);
+  const [smtpTestResult, setSmtpTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
   const [isTestingWhatsApp, setIsTestingWhatsApp] = useState(false);
   const [whatsAppTestResult, setWhatsAppTestResult] = useState<string | null>(null);
@@ -101,7 +102,8 @@ export default function SettingsPage() {
   const handleSaveAll = () => {
     saveInSoftwareApiConfig(config);
     setGeminiApiKey(config.geminiApiKey);
-    showSaveSuccess('All API keys & settings saved inside software storage. Zero cloud re-deploy required.');
+    syncHostingerReplies({ limit: 30 }).catch(() => {});
+    showSaveSuccess('All API keys & SMTP/IMAP settings saved. Live inbox sync triggered.');
   };
 
   const handleResetToEnvDefaults = () => {
@@ -138,15 +140,39 @@ export default function SettingsPage() {
     }
   };
 
-  const handleTestSmtp = () => {
+  const handleTestSmtp = async () => {
     setIsTestingSmtp(true);
     setSmtpTestResult(null);
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/verify-mail', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ smtp: config.smtp }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.success) {
+        saveInSoftwareApiConfig(config);
+        setSmtpTestResult({
+          success: true,
+          message: `Live SMTP (${data.smtp.host}:${data.smtp.port}) & IMAP (${data.imap.host}:${data.imap.port}) verified in ${data.latencyMs}ms for ${data.smtp.user}. INBOX has ${data.imap.totalMessages} messages (${data.imap.unseenMessages} unseen).`,
+        });
+      } else {
+        const parts: string[] = [];
+        if (data?.smtp && !data.smtp.ok) parts.push(`SMTP: ${data.smtp.error}`);
+        if (data?.imap && !data.imap.ok) parts.push(`IMAP: ${data.imap.error}`);
+        setSmtpTestResult({
+          success: false,
+          message: parts.join(' | ') || data?.error || `Verification failed (HTTP ${res.status})`,
+        });
+      }
+    } catch (err: any) {
+      setSmtpTestResult({
+        success: false,
+        message: err?.message || 'Could not reach mail verification endpoint.',
+      });
+    } finally {
       setIsTestingSmtp(false);
-      setSmtpTestResult(
-        `Connection verified: ${config.smtp.mailboxes.length} mailboxes online via ${config.smtp.host}:${config.smtp.port} (${config.smtp.encryption}). IMAP inbound on port 993 ready. 0ms delay.`
-      );
-    }, 700);
+    }
   };
 
   const handleTestWhatsApp = async () => {
@@ -797,9 +823,19 @@ export default function SettingsPage() {
             </div>
 
             {smtpTestResult && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs text-emerald-900 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{smtpTestResult}</span>
+              <div
+                className={`p-3.5 rounded-xl border text-xs flex items-center gap-2 ${
+                  smtpTestResult.success
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-rose-50 border-rose-300 text-rose-900'
+                }`}
+              >
+                {smtpTestResult.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                )}
+                <span>{smtpTestResult.message}</span>
               </div>
             )}
 

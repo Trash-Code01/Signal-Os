@@ -62,14 +62,11 @@ export const DEFAULT_SMTP_CONFIG: SmtpConfig = {
   host: 'smtp.hostinger.com',
   port: '465',
   encryption: 'SSL/TLS',
-  senderName: 'Laraib Asjad | Devacia',
+  senderName: 'Devacia',
   senderEmail: 'hello@devacia.com',
   smtpPassword: 'd[KO]bRw5!O',
   mailboxes: [
     'hello@devacia.com',
-    'outreach1@devaciagrowth.com',
-    'outreach2@devaciagrowth.com',
-    'growth@devaciagrowth.com',
   ],
 };
 
@@ -107,12 +104,24 @@ export function getInSoftwareApiConfig(): AppApiConfig {
     const raw = localStorage.getItem(STORAGE_KEY_API_CONFIG);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const legacyPlaceholders = new Set([
+        'outreach1@devaciagrowth.com',
+        'outreach2@devaciagrowth.com',
+        'growth@devaciagrowth.com',
+      ]);
+      const savedMailboxes: string[] = Array.isArray(parsed.smtp?.mailboxes)
+        ? parsed.smtp.mailboxes.filter((m: string) => !legacyPlaceholders.has(String(m).toLowerCase()))
+        : DEFAULT_SMTP_CONFIG.mailboxes;
+      const cleanMailboxes =
+        savedMailboxes.length > 0 ? savedMailboxes : DEFAULT_SMTP_CONFIG.mailboxes;
+
       return {
         geminiApiKey: localStorage.getItem(STORAGE_KEY_GEMINI_KEY) || parsed.geminiApiKey || '',
         geminiModel: parsed.geminiModel || 'gemini-2.5-flash',
         smtp: {
           ...DEFAULT_SMTP_CONFIG,
           ...(parsed.smtp || {}),
+          mailboxes: cleanMailboxes,
           smtpPassword: parsed.smtp?.smtpPassword || DEFAULT_SMTP_CONFIG.smtpPassword || '',
         },
         whatsapp: {

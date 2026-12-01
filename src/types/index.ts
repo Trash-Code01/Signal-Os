@@ -279,6 +279,8 @@ export type ReplyIntent =
 
 export interface EmailReply {
   id: string;
+  uid?: number;
+  mailbox?: string;
   lead_id: number;
   lead_name: string;
   company_name: string;
@@ -288,11 +290,16 @@ export interface EmailReply {
   snippet: string;
   full_body: string;
   received_at: string;
+  received_ms?: number;
+  message_id?: string;
+  in_reply_to?: string;
+  is_reply?: boolean;
   intent: ReplyIntent;
   intent_label: string;
   read: boolean;
   replied_back: boolean;
   replied_at?: string;
+  source?: 'imap';
 }
 
 export type ClientLifecycleStatus =

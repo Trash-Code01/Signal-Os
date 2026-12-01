@@ -3,186 +3,150 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { spawn } from 'child_process';
+import type { IncomingMessage, ServerResponse } from 'http';
+import {
+  verifyHostingerConnection,
+  sendHostingerEmail,
+  fetchHostingerInbox,
+  markHostingerMessageSeen,
+} from './netlify/functions/_lib/hostingerMail.mjs';
+
+function readJsonBody(req: IncomingMessage): Promise<any> {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => {
+      try {
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res: ServerResponse, statusCode: number, data: unknown) {
+  res.statusCode = statusCode;
+  res.setHeader('Content-Type', 'application/json');
+  res.end(JSON.stringify(data));
+}
 
 function hostingerMailPlugin(): Plugin {
   return {
     name: 'hostinger-mail-api',
     configureServer(server) {
-      // 1. Send Email Endpoint
-      server.middlewares.use('/api/send-email', (req, res) => {
+      // 1. Send Email Endpoint (Live Hostinger SMTP + IMAP INBOX.Sent append)
+      server.middlewares.use('/api/send-email', async (req, res) => {
         if (req.method !== 'POST') {
-          res.statusCode = 405;
-          res.end(JSON.stringify({ error: 'Method not allowed' }));
+          sendJson(res, 405, { success: false, error: 'Method not allowed' });
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          const result = await sendHostingerEmail(payload);
+          sendJson(res, result.success ? 200 : 400, result);
+        } catch (err: any) {
+          sendJson(res, 500, { success: false, error: err?.message || 'Send failed' });
+        }
+      });
+
+      // 2. Check Inbound Replies Endpoint (Live Hostinger IMAP)
+      server.middlewares.use('/api/check-replies', async (req, res) => {
+        try {
+          const payload = req.method === 'POST' ? await readJsonBody(req) : {};
+          const result = await fetchHostingerInbox(payload, {
+            limit: Number(payload?.limit || 25),
+            includeAutomated: Boolean(payload?.includeAutomated),
+          });
+          sendJson(res, result.success ? 200 : 500, result);
+        } catch (err: any) {
+          sendJson(res, 500, { success: false, error: err?.message || 'IMAP sync failed' });
+        }
+      });
+
+      // 3. Verify SMTP + IMAP Handshake Endpoint
+      server.middlewares.use('/api/verify-mail', async (req, res) => {
+        try {
+          const payload = req.method === 'POST' ? await readJsonBody(req) : {};
+          const result = await verifyHostingerConnection(payload?.smtp || payload);
+          sendJson(res, result.success ? 200 : 500, result);
+        } catch (err: any) {
+          sendJson(res, 500, { success: false, error: err?.message || 'Verification failed' });
+        }
+      });
+
+      // 4. Mark IMAP Reply as Read
+      server.middlewares.use('/api/mark-reply-read', async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { success: false, error: 'Method not allowed' });
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          const result = await markHostingerMessageSeen(payload);
+          sendJson(res, result.success ? 200 : 500, result);
+        } catch (err: any) {
+          sendJson(res, 500, { success: false, error: err?.message || 'Failed to mark read' });
+        }
+      });
+
+      // 5. Send WhatsApp via pywhatkit Runner Endpoint
+      server.middlewares.use('/api/send-whatsapp', async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'Method not allowed' });
           return;
         }
 
-        let body = '';
-        req.on('data', (chunk) => {
-          body += chunk;
-        });
-        req.on('end', () => {
-          try {
-            const data = JSON.parse(body || '{}');
-            const { recipient, subject, body: emailBody, senderEmail, senderPassword } = data;
+        try {
+          const data = await readJsonBody(req);
+          const { phone, message } = data || {};
 
-            if (!recipient) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: 'Missing recipient email' }));
-              return;
+          if (!phone) {
+            sendJson(res, 400, { error: 'Missing phone number' });
+            return;
+          }
+
+          const cleanPhone = String(phone).replace(/[\s\-\(\)]/g, '');
+          const scriptPath = path.resolve(__dirname, 'services/whatsapp_runner.py');
+          const args = [
+            scriptPath,
+            cleanPhone,
+            message || 'Hi, this is Devacia Lead Intelligence reaching out.',
+          ];
+
+          const py = spawn('python', args);
+          let stdout = '';
+          let stderr = '';
+          py.stdout.on('data', (d) => {
+            stdout += d.toString();
+          });
+          py.stderr.on('data', (d) => {
+            stderr += d.toString();
+          });
+
+          py.on('close', (code) => {
+            const targetUrl = `https://web.whatsapp.com/send?phone=${encodeURIComponent(cleanPhone)}&text=${encodeURIComponent(message || '')}`;
+            if (code === 0) {
+              sendJson(res, 200, {
+                success: true,
+                message: `WhatsApp message dispatched to ${cleanPhone} via pywhatkit runner!`,
+                targetUrl,
+                stdout: stdout.trim(),
+              });
+            } else {
+              sendJson(res, 500, {
+                success: false,
+                error: stderr || stdout || 'Failed to dispatch WhatsApp message',
+                targetUrl,
+              });
             }
-
-            const scriptPath = path.resolve(__dirname, 'services/hostinger_mailer.py');
-            const args = [
-              scriptPath,
-              'send',
-              recipient,
-              subject || 'Devacia Inquiry',
-              emailBody || 'Hi,\n\nFollowing up regarding your website.\n\nBest regards,\nLaraib Asjad',
-              senderEmail || 'hello@devacia.com',
-              senderPassword || 'd[KO]bRw5!O',
-            ];
-
-            const py = spawn('python', args);
-            let stdout = '';
-            let stderr = '';
-            py.stdout.on('data', (d) => {
-              stdout += d.toString();
-            });
-            py.stderr.on('data', (d) => {
-              stderr += d.toString();
-            });
-
-            py.on('close', (code) => {
-              res.setHeader('Content-Type', 'application/json');
-              if (code === 0) {
-                res.end(
-                  JSON.stringify({
-                    success: true,
-                    message: `Email dispatched to ${recipient} via Hostinger SMTP and saved to INBOX.Sent folder!`,
-                    stdout: stdout.trim(),
-                  })
-                );
-              } else {
-                res.statusCode = 500;
-                res.end(
-                  JSON.stringify({
-                    success: false,
-                    error: stderr || stdout || 'Failed to dispatch email',
-                  })
-                );
-              }
-            });
-          } catch (err: any) {
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: err.message }));
-          }
-        });
-      });
-
-      // 2. Check Inbound Replies Endpoint
-      server.middlewares.use('/api/check-replies', (_req, res) => {
-        const scriptPath = path.resolve(__dirname, 'services/hostinger_mailer.py');
-        const args = [scriptPath, 'check', 'hello@devacia.com', 'd[KO]bRw5!O'];
-
-        const py = spawn('python', args);
-        let stdout = '';
-        py.stdout.on('data', (d) => {
-          stdout += d.toString();
-        });
-
-        py.on('close', (code) => {
-          res.setHeader('Content-Type', 'application/json');
-          if (code === 0) {
-            try {
-              const jsonStart = stdout.indexOf('[');
-              const jsonEnd = stdout.lastIndexOf(']') + 1;
-              if (jsonStart !== -1 && jsonEnd !== -1) {
-                const replies = JSON.parse(stdout.substring(jsonStart, jsonEnd));
-                res.end(JSON.stringify({ success: true, replies }));
-                return;
-              }
-            } catch {}
-            res.end(JSON.stringify({ success: true, raw: stdout }));
-          } else {
-            res.statusCode = 500;
-            res.end(JSON.stringify({ success: false, error: stdout }));
-          }
-        });
-      });
-
-      // 3. Send WhatsApp via pywhatkit Runner Endpoint
-      server.middlewares.use('/api/send-whatsapp', (req, res) => {
-        if (req.method !== 'POST') {
-          res.statusCode = 405;
-          res.end(JSON.stringify({ error: 'Method not allowed' }));
-          return;
+          });
+        } catch (err: any) {
+          sendJson(res, 500, { error: err?.message || 'WhatsApp dispatch error' });
         }
-
-        let body = '';
-        req.on('data', (chunk) => {
-          body += chunk;
-        });
-        req.on('end', () => {
-          try {
-            const data = JSON.parse(body || '{}');
-            const { phone, message } = data;
-
-            if (!phone) {
-              res.statusCode = 400;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: 'Missing phone number' }));
-              return;
-            }
-
-            const cleanPhone = phone.replace(/[\s\-\(\)]/g, '');
-            const scriptPath = path.resolve(__dirname, 'services/whatsapp_runner.py');
-            const args = [
-              scriptPath,
-              cleanPhone,
-              message || 'Hi, this is Devacia Lead Intelligence reaching out.',
-            ];
-
-            const py = spawn('python', args);
-            let stdout = '';
-            let stderr = '';
-            py.stdout.on('data', (d) => {
-              stdout += d.toString();
-            });
-            py.stderr.on('data', (d) => {
-              stderr += d.toString();
-            });
-
-            py.on('close', (code) => {
-              res.setHeader('Content-Type', 'application/json');
-              const targetUrl = `https://web.whatsapp.com/send?phone=${encodeURIComponent(cleanPhone)}&text=${encodeURIComponent(message || '')}`;
-              if (code === 0) {
-                res.end(
-                  JSON.stringify({
-                    success: true,
-                    message: `WhatsApp message dispatched to ${cleanPhone} via pywhatkit runner!`,
-                    targetUrl,
-                    stdout: stdout.trim(),
-                  })
-                );
-              } else {
-                res.statusCode = 500;
-                res.end(
-                  JSON.stringify({
-                    success: false,
-                    error: stderr || stdout || 'Failed to dispatch WhatsApp message',
-                    targetUrl,
-                  })
-                );
-              }
-            });
-          } catch (err: any) {
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ error: err.message }));
-          }
-        });
       });
     },
   };

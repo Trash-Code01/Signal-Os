@@ -212,9 +212,6 @@ export const WEBSITE_OPTIONS = [
 
 export const HOSTINGER_SMTP_MAILBOXES = [
   'hello@devacia.com',
-  'outreach1@devaciagrowth.com',
-  'outreach2@devaciagrowth.com',
-  'growth@devaciagrowth.com',
 ];
 
 export interface IndustryItem {

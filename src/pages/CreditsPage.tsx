@@ -227,20 +227,52 @@ export default function CreditsPage() {
     showToast(`Removed ${box} from rotation pool.`);
   };
 
-  const handleTestSmtp = () => {
+  const handleTestSmtp = async () => {
     setTestingService('smtp');
-    setTimeout(() => {
-      setTestingService(null);
+    try {
+      const res = await fetch('/api/verify-mail', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ smtp: config.smtp }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (data?.success) {
+        setTestResults((prev) => ({
+          ...prev,
+          smtp: {
+            success: true,
+            message: `Live SMTP (${data.smtp.host}:${data.smtp.port}) & IMAP (${data.imap.host}:${data.imap.port}) verified in ${data.latencyMs}ms · INBOX: ${data.imap.totalMessages} emails.`,
+            httpCode: 200,
+          },
+        }));
+        showToast('Hostinger SMTP & IMAP handshake verified live.');
+      } else {
+        const parts: string[] = [];
+        if (data?.smtp && !data.smtp.ok) parts.push(`SMTP: ${data.smtp.error}`);
+        if (data?.imap && !data.imap.ok) parts.push(`IMAP: ${data.imap.error}`);
+        setTestResults((prev) => ({
+          ...prev,
+          smtp: {
+            success: false,
+            message: parts.join(' | ') || data?.error || 'Handshake failed.',
+            httpCode: res.status || 500,
+          },
+        }));
+        showToast('Hostinger SMTP/IMAP verification failed.');
+      }
+    } catch (err: any) {
       setTestResults((prev) => ({
         ...prev,
         smtp: {
-          success: true,
-          message: `Hostinger SMTP verified: ${config.smtp.mailboxes.length} mailboxes online via ${config.smtp.host}:${config.smtp.port} (${config.smtp.encryption}). 0ms delivery latency.`,
-          httpCode: 200,
+          success: false,
+          message: err?.message || 'Unable to reach /api/verify-mail.',
+          httpCode: 500,
         },
       }));
-      showToast('Hostinger SMTP handshake successful.');
-    }, 700);
+      showToast('SMTP/IMAP verification error.');
+    } finally {
+      setTestingService(null);
+    }
   };
 
   const isGeminiExhausted = geminiApiStatus === 'quota_exhausted';
@@ -904,8 +936,18 @@ export default function CreditsPage() {
             </div>
 
             {testResults.smtp && (
-              <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-300 text-xs text-emerald-900 flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <div
+                className={`p-3 rounded-lg border text-xs flex items-center gap-2 ${
+                  testResults.smtp.success
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-rose-50 border-rose-300 text-rose-900'
+                }`}
+              >
+                {testResults.smtp.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                )}
                 <span>{testResults.smtp.message}</span>
               </div>
             )}

@@ -135,12 +135,16 @@ interface AppStoreContextType {
     };
     isRunning: boolean;
   };
-  // Incoming Email Replies
+  // Incoming Email Replies (Live Hostinger IMAP)
   emailReplies: EmailReply[];
   unreadRepliesCount: number;
+  isSyncingReplies: boolean;
+  repliesSyncError: string | null;
+  lastRepliesSyncedAt: string | null;
+  repliesMailboxStatus: Array<{ mailbox: string; ok: boolean; total?: number; unseen?: number; error?: string }>;
+  syncHostingerReplies: (options?: { limit?: number }) => Promise<void>;
   markReplyAsRead: (replyId: string) => void;
-  sendReplyBack: (replyId: string, responseText: string) => void;
-  simulateIncomingReply: () => void;
+  sendReplyBack: (replyId: string, responseText: string) => Promise<{ success: boolean; message?: string; error?: string; from?: string }>;
   // CRM Client Management
   crmClients: CrmClient[];
   addCrmClient: (client: Omit<CrmClient, 'id' | 'created_at' | 'updated_at'>) => CrmClient;
@@ -170,7 +174,7 @@ const STORAGE_KEY_USERS = 'signalos_v6_users_v1';
 const STORAGE_KEY_CURRENT_USER = 'signalos_v6_cur_user_v1';
 const STORAGE_KEY_AUTH = 'signalos_v6_auth_v1';
 const STORAGE_KEY_DEALS = 'signalos_v6_deals_v1';
-const STORAGE_KEY_EMAIL_REPLIES = 'signalos_v6_email_replies_v1';
+const STORAGE_KEY_EMAIL_REPLIES = 'signalos_v7_imap_replies_v1';
 const STORAGE_KEY_CRM_CLIENTS = 'signalos_v6_crm_clients_v1';
 const STORAGE_KEY_CRM_TABLE_SHEETS = 'signalos_v6_crm_table_sheets_v1';
 const STORAGE_KEY_CRM_CUSTOM_PAGES = 'signalos_v6_crm_custom_pages_v1';
@@ -178,12 +182,25 @@ const STORAGE_KEY_CRM_CUSTOM_PAGES = 'signalos_v6_crm_custom_pages_v1';
 export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [emailReplies, setEmailReplies] = useState<EmailReply[]>(() => {
     try {
+      localStorage.removeItem('signalos_v6_email_replies_v1');
       const saved = localStorage.getItem(STORAGE_KEY_EMAIL_REPLIES);
-      return saved ? JSON.parse(saved) : INITIAL_EMAIL_REPLIES;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((r: any) => r?.source === 'imap');
+        }
+      }
+      return INITIAL_EMAIL_REPLIES;
     } catch {
       return INITIAL_EMAIL_REPLIES;
     }
   });
+  const [isSyncingReplies, setIsSyncingReplies] = useState(false);
+  const [repliesSyncError, setRepliesSyncError] = useState<string | null>(null);
+  const [lastRepliesSyncedAt, setLastRepliesSyncedAt] = useState<string | null>(null);
+  const [repliesMailboxStatus, setRepliesMailboxStatus] = useState<
+    Array<{ mailbox: string; ok: boolean; total?: number; unseen?: number; error?: string }>
+  >([]);
 
   const [crmClients, setCrmClients] = useState<CrmClient[]>(() => {
     try {
@@ -603,86 +620,202 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const unreadRepliesCount = emailReplies.filter((r) => !r.read).length;
 
-  const markReplyAsRead = useCallback((replyId: string) => {
-    setEmailReplies((prev) =>
-      prev.map((r) => (r.id === replyId ? { ...r, read: true } : r))
-    );
-  }, []);
+  const dispatchHostingerSmtp = useCallback(
+    async (params: {
+      recipient: string;
+      subject: string;
+      body: string;
+      senderEmail?: string;
+      inReplyTo?: string;
+      references?: string;
+    }): Promise<{ success: boolean; message?: string; error?: string; from?: string }> => {
+      const cfg = getInSoftwareApiConfig();
+      const res = await fetch('/api/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipient: params.recipient,
+          subject: params.subject,
+          body: params.body,
+          senderEmail: params.senderEmail || cfg.smtp.senderEmail,
+          inReplyTo: params.inReplyTo,
+          references: params.references,
+          smtp: cfg.smtp,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        return {
+          success: false,
+          error: data?.error || `SMTP request failed (HTTP ${res.status})`,
+        };
+      }
+      return data;
+    },
+    []
+  );
 
-  const sendReplyBack = useCallback((replyId: string, responseText: string) => {
-    const targetReply = emailReplies.find((r) => r.id === replyId);
-    if (targetReply) {
+  const leadsRef = useRef(leads);
+  useEffect(() => {
+    leadsRef.current = leads;
+  }, [leads]);
+
+  const syncHostingerReplies = useCallback(
+    async (options?: { limit?: number }) => {
+      setIsSyncingReplies(true);
+      setRepliesSyncError(null);
       try {
-        fetch('/api/send-email', {
+        const cfg = getInSoftwareApiConfig();
+        const res = await fetch('/api/check-replies', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            recipient: targetReply.sender_email,
-            subject: targetReply.subject.startsWith('Re:') ? targetReply.subject : `Re: ${targetReply.subject}`,
-            body: responseText,
-            senderEmail: targetReply.recipient_mailbox || 'hello@devacia.com',
+            smtp: cfg.smtp,
+            limit: options?.limit || 30,
           }),
-        }).catch((err) => console.warn('Background reply send error:', err));
-      } catch (e) {
-        console.warn('Reply trigger failed:', e);
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data?.success) {
+          setRepliesSyncError(data?.error || `Hostinger IMAP sync failed (HTTP ${res.status})`);
+          if (Array.isArray(data?.mailboxStatuses)) {
+            setRepliesMailboxStatus(data.mailboxStatuses);
+          }
+          return;
+        }
+
+        const fetched: EmailReply[] = Array.isArray(data.replies) ? data.replies : [];
+        if (Array.isArray(data.mailboxStatuses)) {
+          setRepliesMailboxStatus(data.mailboxStatuses);
+        }
+        setLastRepliesSyncedAt(data.syncedAt || new Date().toISOString());
+
+        // Match incoming IMAP messages with known leads & preserve local read/replied flags
+        setEmailReplies((prev) => {
+          const prevById = new Map(prev.map((r) => [r.id, r]));
+          const currentLeads = leadsRef.current;
+          return fetched.map((item) => {
+            const matchedLead = currentLeads.find((l) => {
+              const em = item.sender_email?.toLowerCase();
+              if (!em) return false;
+              return (
+                l.crawl_email?.toLowerCase() === em ||
+                l.personal_email?.toLowerCase() === em ||
+                (l.crawled_emails || []).some((ce) => ce.toLowerCase() === em)
+              );
+            });
+            const existing = prevById.get(item.id);
+            return {
+              ...item,
+              lead_id: matchedLead ? matchedLead.id : item.lead_id,
+              company_name: matchedLead ? matchedLead.name : item.company_name,
+              read: existing?.read || item.read,
+              replied_back: item.replied_back || existing?.replied_back || false,
+              replied_at: item.replied_at || existing?.replied_at,
+              source: 'imap' as const,
+            };
+          });
+        });
+      } catch (err: any) {
+        setRepliesSyncError(err?.message || 'Unable to reach Hostinger IMAP endpoint.');
+      } finally {
+        setIsSyncingReplies(false);
       }
-    }
+    },
+    []
+  );
 
+  // Auto-sync live Hostinger IMAP inbox when authenticated and poll every 60s
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    syncHostingerReplies({ limit: 30 });
+    const interval = setInterval(() => {
+      syncHostingerReplies({ limit: 30 });
+    }, 60000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, syncHostingerReplies]);
+
+  const markReplyAsRead = useCallback((replyId: string) => {
+    let targetReply: EmailReply | undefined;
     setEmailReplies((prev) =>
-      prev.map((r) =>
-        r.id === replyId
-          ? {
-              ...r,
-              read: true,
-              replied_back: true,
-              replied_at: 'Just now',
-            }
-          : r
-      )
+      prev.map((r) => {
+        if (r.id === replyId) {
+          targetReply = r;
+          return { ...r, read: true };
+        }
+        return r;
+      })
     );
+    if (targetReply?.uid) {
+      const cfg = getInSoftwareApiConfig();
+      fetch('/api/mark-reply-read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          uid: targetReply.uid,
+          mailbox: targetReply.mailbox || targetReply.recipient_mailbox,
+          smtp: cfg.smtp,
+        }),
+      }).catch(() => {});
+    }
+  }, []);
 
-    setDispatchLogs((prev) => [
-      {
-        id: `reply-sent-${Date.now()}`,
-        timestamp: new Date().toLocaleTimeString(),
-        channel: 'smtp',
-        leadName: targetReply?.lead_name || 'Direct Response to Lead',
-        targetAddress: targetReply?.sender_email || 'Hostinger SMTP Pool',
-        status: 'sent',
-        detail: `Dispatched direct reply via Hostinger SMTP & saved to Sent: "${responseText.slice(0, 60)}..."`,
-      },
-      ...prev,
-    ]);
-  }, [emailReplies]);
+  const sendReplyBack = useCallback(
+    async (
+      replyId: string,
+      responseText: string
+    ): Promise<{ success: boolean; message?: string; error?: string; from?: string }> => {
+      const targetReply = emailReplies.find((r) => r.id === replyId);
+      if (!targetReply) {
+        return { success: false, error: 'Reply thread not found.' };
+      }
 
-  const simulateIncomingReply = useCallback(() => {
-    const candidateLeads = leads.filter((l) => !l.deleted_at);
-    const chosenLead = candidateLeads.length > 0 ? candidateLeads[Math.floor(Math.random() * candidateLeads.length)] : null;
-    const name = chosenLead?.contact_name || chosenLead?.personal_name || 'Vikram Mehta';
-    const comp = chosenLead?.name || 'Mehta Industrial Engineering';
-    const email = chosenLead?.crawl_email || chosenLead?.personal_email || 'v.mehta@mehtagroup.in';
-    const pool = getActiveMailboxPool();
-    const mailbox = pool[Math.floor(Math.random() * pool.length)] || 'hello@devacia.com';
+      const subject = targetReply.subject.startsWith('Re:')
+        ? targetReply.subject
+        : `Re: ${targetReply.subject}`;
 
-    const newReply: EmailReply = {
-      id: `reply-${Date.now()}`,
-      lead_id: chosenLead?.id || 101,
-      lead_name: name,
-      company_name: comp,
-      sender_email: email,
-      recipient_mailbox: mailbox,
-      subject: `Re: Follow up regarding ${comp} digital platform`,
-      snippet: `Hi Laraib, we saw your audit email regarding our website. Could you share your portfolio and pricing for this?`,
-      full_body: `Hi Laraib,\n\nWe received your outreach regarding ${comp}.\n\nOur current site indeed has issues on mobile and lacks a structured inquiry flow. Could you send across your portfolio, case studies, and a ballpark estimate?\n\nLooking forward to hearing from you.\n\nRegards,\n${name}\n${comp}`,
-      received_at: 'Just now',
-      intent: 'pricing_requested',
-      intent_label: 'Pricing & Scope Requested',
-      read: false,
-      replied_back: false,
-    };
+      const result = await dispatchHostingerSmtp({
+        recipient: targetReply.sender_email,
+        subject,
+        body: responseText,
+        senderEmail: targetReply.recipient_mailbox || 'hello@devacia.com',
+        inReplyTo: targetReply.message_id,
+        references: targetReply.message_id,
+      });
 
-    setEmailReplies((prev) => [newReply, ...prev]);
-  }, [leads]);
+      if (!result.success) {
+        return result;
+      }
+
+      setEmailReplies((prev) =>
+        prev.map((r) =>
+          r.id === replyId
+            ? {
+                ...r,
+                read: true,
+                replied_back: true,
+                replied_at: new Date().toISOString(),
+              }
+            : r
+        )
+      );
+
+      setDispatchLogs((prev) => [
+        {
+          id: `reply-sent-${Date.now()}`,
+          timestamp: new Date().toLocaleTimeString(),
+          channel: 'smtp',
+          leadName: targetReply.lead_name || 'Direct Response to Lead',
+          targetAddress: targetReply.sender_email,
+          status: 'sent',
+          detail: `Dispatched live reply via Hostinger SMTP (${result.from || targetReply.recipient_mailbox}) & saved to INBOX.Sent`,
+        },
+        ...prev,
+      ]);
+
+      return result;
+    },
+    [emailReplies, dispatchHostingerSmtp]
+  );
 
   const setCurrentUser = useCallback((user: Account) => {
     setCurrentUserState(user);
@@ -1531,20 +1664,12 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           });
 
           // Live dispatch via Hostinger SMTP + IMAP Sent save
-          try {
-            fetch('/api/send-email', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                recipient: targetEmail,
-                subject: lead.email_subject || `quick observation on ${lead.name}`,
-                body: lead.email_body || `Hi,\n\nI was reviewing ${lead.name} and wanted to follow up.\n\nBest regards,\nLaraib Asjad | Devacia`,
-                senderEmail: mailbox,
-              }),
-            }).catch((err) => console.warn('Background send error:', err));
-          } catch (e) {
-            console.warn('Dispatch trigger failed:', e);
-          }
+          dispatchHostingerSmtp({
+            recipient: targetEmail,
+            subject: lead.email_subject || `quick observation on ${lead.name}`,
+            body: lead.email_body || `Hi,\n\nI was reviewing ${lead.name} and wanted to follow up.\n\nBest regards,\nDevacia`,
+            senderEmail: mailbox,
+          }).catch((err) => console.warn('Background send error:', err));
         });
 
         if (lead.country === 'India' && lead.whatsapp_body) {
@@ -1630,20 +1755,12 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         });
 
         // Live dispatch via Hostinger SMTP + IMAP Sent save
-        try {
-          fetch('/api/send-email', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              recipient: em,
-              subject: targetLead.email_subject || `quick observation on ${targetLead.name}`,
-              body: targetLead.email_body || `Hi,\n\nI was reviewing ${targetLead.name} and wanted to follow up.\n\nBest regards,\nLaraib Asjad | Devacia`,
-              senderEmail: mailbox,
-            }),
-          }).catch((err) => console.warn('Background send error:', err));
-        } catch (e) {
-          console.warn('Dispatch trigger failed:', e);
-        }
+        dispatchHostingerSmtp({
+          recipient: em,
+          subject: targetLead.email_subject || `quick observation on ${targetLead.name}`,
+          body: targetLead.email_body || `Hi,\n\nI was reviewing ${targetLead.name} and wanted to follow up.\n\nBest regards,\nDevacia`,
+          senderEmail: mailbox,
+        }).catch((err) => console.warn('Background send error:', err));
       });
 
       if (targetLead.country === 'India' && targetLead.whatsapp_body) {
@@ -1981,9 +2098,13 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         getPipelineJobProgress,
         emailReplies,
         unreadRepliesCount,
+        isSyncingReplies,
+        repliesSyncError,
+        lastRepliesSyncedAt,
+        repliesMailboxStatus,
+        syncHostingerReplies,
         markReplyAsRead,
         sendReplyBack,
-        simulateIncomingReply,
         crmClients,
         addCrmClient,
         updateCrmClient,

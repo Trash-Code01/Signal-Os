@@ -42,7 +42,7 @@ export const INITIAL_USERS: Account[] = [
 ];
 
 export const INITIAL_PROVIDERS: ProviderHealth[] = [
-  { name: 'Hostinger Webmail SMTP Pool', state: 'online', message: '4 mailboxes connected · smtp.hostinger.com:465', latency: '65ms' },
+  { name: 'Hostinger Webmail SMTP & IMAP', state: 'online', message: 'Live smtp.hostinger.com:465 & imap.hostinger.com:993', latency: '65ms' },
   { name: 'OpenStreetMap Nominatim + Overpass', state: 'online', message: '100% Free · Geolocated business discovery', latency: '120ms' },
   { name: 'DuckDuckGo Country HTML Search', state: 'online', message: 'Free directory & marketplace search active', latency: '185ms' },
   { name: 'Python Socket DNS / MX Engine', state: 'online', message: 'Local OS resolver · Active MX verification', latency: '18ms' },
@@ -1133,107 +1133,7 @@ export const INITIAL_DEALS: DealItem[] = [
 
 
 
-export const INITIAL_EMAIL_REPLIES: EmailReply[] = [
-  {
-    id: 'reply-1',
-    lead_id: 1,
-    lead_name: 'Rajesh Singhania',
-    company_name: 'Singhania Precision Valves Ltd',
-    sender_email: 'rajesh.singhania@precisionvalves.in',
-    recipient_mailbox: 'hello@devacia.com',
-    subject: 'Re: Quick inquiry on Singhania Precision Valves product catalog & RFQ system',
-    snippet: 'Hi Laraib, thanks for reaching out. Yes, we have actually been evaluating a custom product catalog with an automated RFQ flow. Could you send across pricing and turnaround time?',
-    full_body: `Hi Laraib,
-
-Thanks for reaching out. We saw the audit observations you noted regarding our catalogue page.
-
-Yes, we have actually been evaluating a custom interactive product catalog with an automated RFQ flow to replace our static PDF downloads. 
-
-Could you send across pricing tiers, a few client references in the industrial manufacturing space, and your estimated delivery timeline? We would like to review this with our operations team this Friday.
-
-Best regards,
-Rajesh Singhania
-Managing Director | Singhania Precision Valves Ltd
-Gurugram, Haryana`,
-    received_at: '18 minutes ago',
-    intent: 'pricing_requested',
-    intent_label: 'Pricing & Scope Requested',
-    read: false,
-    replied_back: false,
-  },
-  {
-    id: 'reply-2',
-    lead_id: 2,
-    lead_name: 'Greg Miller',
-    company_name: 'Lone Star Comfort Systems',
-    sender_email: 'gmiller@lone-star-comfort.com',
-    recipient_mailbox: 'outreach1@devaciagrowth.com',
-    subject: 'Re: Mobile UX audit findings for Lone Star Comfort',
-    snippet: 'Hey Laraib, your screenshot breakdown was spot-on. Our mobile emergency dispatch form has had terrible conversion. Can we schedule a brief 15-minute call?',
-    full_body: `Hey Laraib,
-
-Your screenshot breakdown was spot-on. Our mobile emergency dispatch form has had terrible conversion over the summer and we knew something was broken with the tap targets.
-
-Can we jump on a brief 15-minute call this Thursday at 2 PM Central time to see how your instant quote and dispatch funnel works?
-
-Thanks,
-Greg Miller
-Owner & General Manager
-Dallas, TX`,
-    received_at: '1 hour ago',
-    intent: 'meeting_requested',
-    intent_label: 'Call / Meeting Requested',
-    read: false,
-    replied_back: false,
-  },
-  {
-    id: 'reply-3',
-    lead_id: 4,
-    lead_name: 'Dr. Sophie Evans',
-    company_name: 'Harley Street Skin & Dental Clinic',
-    sender_email: 'drevans@harleystclinic.co.uk',
-    recipient_mailbox: 'outreach2@devaciagrowth.com',
-    subject: 'Re: Missing online patient booking for Harley Street',
-    snippet: 'Dear Laraib, thank you for your note. We would be interested in seeing the interactive prototype of the patient booking portal you mentioned.',
-    full_body: `Dear Laraib,
-
-Thank you for your note. We have indeed experienced high reception desk bottlenecks with telephone consultations.
-
-We would be very interested in seeing the interactive prototype of the patient appointment booking portal you mentioned. Could you also clarify if patient intake records can sync with our practice management software?
-
-Warm regards,
-Dr. Sophie Evans
-Medical Director
-London, UK`,
-    received_at: '3 hours ago',
-    intent: 'interested',
-    intent_label: 'Warm Prospect — Demo Requested',
-    read: true,
-    replied_back: true,
-    replied_at: '2 hours ago',
-  },
-  {
-    id: 'reply-4',
-    lead_id: 5,
-    lead_name: 'Vikram Malhotra',
-    company_name: 'Heritage Haveli Luxury Banquets',
-    sender_email: 'vikram@heritagehaveli.com',
-    recipient_mailbox: 'growth@devaciagrowth.com',
-    subject: 'Re: Date availability calendar for Heritage Haveli',
-    snippet: 'Hi Laraib, please share your portfolio of luxury banquet websites and wedding date calculators.',
-    full_body: `Hi Laraib,
-
-Received your note regarding the date availability checker and virtual venue walkthrough. Please share your portfolio of luxury banquet websites and package pricing for our Delhi and Jaipur properties.
-
-Thanks,
-Vikram Malhotra`,
-    received_at: 'Yesterday at 4:30 PM',
-    intent: 'more_info',
-    intent_label: 'Portfolio & Info Request',
-    read: true,
-    replied_back: false,
-  },
-];
+export const INITIAL_EMAIL_REPLIES: EmailReply[] = [];
 
 
 

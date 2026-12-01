@@ -1,7 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAppStore } from '../lib/store';
-import { COUNTRY_PROFILES, INDUSTRY_STACKS, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
+import { COUNTRY_PROFILES, INDUSTRY_STACKS } from '../lib/constants';
+import { getInSoftwareApiConfig } from '../lib/apiConfig';
 import type { TargetCountry } from '../types';
 import {
   ArrowRight,
@@ -198,11 +199,11 @@ export default function DashboardPage() {
         <div className="flex items-center gap-2">
           <Mail className="w-4 h-4 text-slate-400 shrink-0" />
           <span>
-            Hostinger SMTP Rotation Active:{' '}
+            Hostinger SMTP &amp; IMAP Connected:{' '}
             <strong className="text-slate-800">
-              {HOSTINGER_SMTP_MAILBOXES.length} mailboxes
+              {getInSoftwareApiConfig().smtp.mailboxes.join(', ')}
             </strong>{' '}
-            configured for round-robin sending.
+            active for outbound &amp; live reply sync.
           </span>
         </div>
 
