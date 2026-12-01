@@ -10,6 +10,10 @@ import {
   fetchHostingerInbox,
   markHostingerMessageSeen,
 } from './netlify/functions/_lib/hostingerMail.mjs';
+import {
+  discoverLiveBusinesses,
+  verifyAndCrawlWebsite,
+} from './netlify/functions/_lib/leadDiscovery.mjs';
 
 function readJsonBody(req: IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -93,7 +97,33 @@ function hostingerMailPlugin(): Plugin {
         }
       });
 
-      // 5. Send WhatsApp via pywhatkit Runner Endpoint
+      // 5. Discover Real Live Businesses (OSM Photon + Nominatim + Live Website Crawl)
+      server.middlewares.use('/api/discover-leads', async (req, res) => {
+        try {
+          const payload = req.method === 'POST' ? await readJsonBody(req) : {};
+          const result = await discoverLiveBusinesses(payload);
+          sendJson(res, 200, result);
+        } catch (err: any) {
+          sendJson(res, 500, { success: false, leads: [], error: err?.message || 'Discovery failed' });
+        }
+      });
+
+      // 6. Verify Single Website & Crawl Social Links
+      server.middlewares.use('/api/verify-link', async (req, res) => {
+        try {
+          const payload = req.method === 'POST' ? await readJsonBody(req) : {};
+          if (!payload?.url) {
+            sendJson(res, 400, { success: false, reachable: false, error: 'Missing url' });
+            return;
+          }
+          const result = await verifyAndCrawlWebsite(payload.url, 3800);
+          sendJson(res, 200, { success: true, ...result });
+        } catch (err: any) {
+          sendJson(res, 500, { success: false, reachable: false, error: err?.message || 'Verification failed' });
+        }
+      });
+
+      // 7. Send WhatsApp via pywhatkit Runner Endpoint
       server.middlewares.use('/api/send-whatsapp', async (req, res) => {
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'Method not allowed' });

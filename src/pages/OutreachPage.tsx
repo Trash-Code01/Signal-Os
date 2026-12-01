@@ -4,7 +4,16 @@ import { useAppStore } from '../lib/store';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
 import type { TargetCountry, WebsiteBranch, Lead, Campaign } from '../types';
 import { LeadContactBar } from '../components/LeadContactBar';
-import { getLeadContactSummary, getCrawledEmails, getSelectedEmails, getAllPhones, getCleanInstagramHandle } from '../lib/leadHelpers';
+import {
+  getLeadContactSummary,
+  getCrawledEmails,
+  getSelectedEmails,
+  getAllPhones,
+  getCleanInstagramHandle,
+  getWebsiteOpenUrl,
+  getWebsiteSearchUrl,
+  normalizeWebsiteUrl,
+} from '../lib/leadHelpers';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from '../components/SocialIcons';
 import { LeadDetailModal } from '../components/LeadDetailModal';
 import {
@@ -291,15 +300,15 @@ export default function OutreachPage() {
     setIsModalOpen(true);
   };
 
-  const handleQuickLeadGenSubmit = (e: React.FormEvent) => {
+  const handleQuickLeadGenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsGenerating(true);
 
     const stack = INDUSTRY_STACKS.find((s) => s.id === quickGenIndustry) || INDUSTRY_STACKS[0];
     const citiesList = quickGenCity.split(',').map((c) => c.trim()).filter(Boolean);
 
-    setTimeout(() => {
-      const newCampaign = createCampaign({
+    try {
+      const newCampaign = await createCampaign({
         name: `${quickGenCountry} ${citiesList[0] || 'Metro'} ${stack.name} Discovery Run`,
         country: quickGenCountry,
         cities: citiesList.length ? citiesList : ['Metropolitan'],
@@ -314,11 +323,12 @@ export default function OutreachPage() {
         industry_stack_id: stack.id,
       });
 
-      setIsGenerating(false);
       setShowQuickGenModal(false);
       setSelectedCampaignId(newCampaign.id);
-      showToast(`Generated ${newCampaign.target} leads for ${newCampaign.name}!`);
-    }, 1000);
+      showToast(`Generated unique verified leads for ${newCampaign.name}!`);
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   // Calculate total recipient mailboxes across current campaign
@@ -981,21 +991,27 @@ export default function OutreachPage() {
                             </div>
                           </div>
 
-                          {/* Website Link or No-website tag */}
+                          {/* Website Link or Web Search */}
                           {hasSite ? (
                             <a
-                              href={lead.website_url!}
+                              href={getWebsiteOpenUrl(lead)}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="text-[11px] text-blue-600 hover:underline inline-flex items-center gap-1"
                             >
-                              <span>{lead.website_url}</span>
+                              <span>{normalizeWebsiteUrl(lead.website_url) || lead.website_url}</span>
                               <ExternalLink className="w-3 h-3" />
                             </a>
                           ) : (
-                            <span className="text-[11px] text-amber-700 font-medium">
-                              No domain registered
-                            </span>
+                            <a
+                              href={getWebsiteSearchUrl(lead)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-[11px] text-amber-700 hover:underline font-medium inline-flex items-center gap-1"
+                            >
+                              <span>Search Online</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
                           )}
                         </div>
 

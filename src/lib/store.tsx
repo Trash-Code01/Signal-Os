@@ -36,7 +36,12 @@ import {
 import { HOSTINGER_SMTP_MAILBOXES } from './constants';
 import { generateAiSdrPitch, getEffectiveGeminiApiKey, STORAGE_KEY_GEMINI_KEY, STORAGE_KEY_GEMINI_STATUS } from './geminiSdr';
 import { getInSoftwareApiConfig } from './apiConfig';
-import { dedupeLeadList, buildUniqueLeadsForCampaign } from './leadDedupe';
+import {
+  dedupeLeadList,
+  buildUniqueLeadsForCampaign,
+  mapDiscoveredBusinessesToLeads,
+  type DiscoveredBusinessInput,
+} from './leadDedupe';
 
 function getActiveMailboxPool(): string[] {
   try {
@@ -90,7 +95,8 @@ interface AppStoreContextType {
     personal_email_enabled: boolean;
     phone_enabled: boolean;
     industry_stack_id?: string;
-  }) => Campaign;
+  }) => Promise<Campaign>;
+  verifyLeadLinks: (leadId: number) => Promise<{ reachable: boolean; finalUrl?: string; error?: string }>;
   deleteCampaigns: (ids: number[]) => void;
   recoverCampaigns: (ids: number[]) => void;
   permanentDeleteCampaigns: (ids: number[]) => void;
@@ -938,7 +944,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const createCampaign = useCallback(
-    (data: {
+    async (data: {
       name: string;
       country: TargetCountry;
       state_province?: string;
@@ -952,7 +958,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       personal_email_enabled: boolean;
       phone_enabled: boolean;
       industry_stack_id?: string;
-    }) => {
+    }): Promise<Campaign> => {
       const newId = Date.now();
       const campaignName =
         data.name.trim() ||
@@ -987,18 +993,117 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       setCampaigns((prev) => [newCampaign, ...prev]);
 
+      // Fetch real live businesses with HTTP-verified websites & crawled socials first
+      let discoveredItems: DiscoveredBusinessInput[] = [];
+      try {
+        const res = await fetch('/api/discover-leads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            country: data.country,
+            cities: data.cities,
+            industry: data.industry,
+            sub_industry: data.sub_industry,
+            industry_stack_id: resolvedStack,
+            website_filter: data.website_filter,
+            target: Math.min(Math.max(1, data.target_quantity), 50),
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && Array.isArray(json?.leads)) {
+          discoveredItems = json.leads;
+        }
+      } catch (err) {
+        console.warn('Live business discovery endpoint unavailable, falling back:', err);
+      }
+
       const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
       setLeads((prev) => {
-        const uniqueLeads = buildUniqueLeadsForCampaign(newCampaign, prev, {
+        const realLeads = mapDiscoveredBusinessesToLeads(discoveredItems, newCampaign, prev, {
           senderName: senderLabel,
         });
-        const cleanBatch = dedupeLeadList(uniqueLeads, prev);
+        const remainingTarget = Math.max(0, Math.min(data.target_quantity, 50) - realLeads.length);
+        const fallbackLeads =
+          remainingTarget > 0
+            ? buildUniqueLeadsForCampaign(
+                { ...newCampaign, target: remainingTarget, id: newId + 50000 },
+                [...realLeads, ...prev],
+                { senderName: senderLabel }
+              )
+            : [];
+        const cleanBatch = dedupeLeadList([...realLeads, ...fallbackLeads], prev);
         return [...cleanBatch, ...prev];
       });
 
       return newCampaign;
     },
     [currentUser]
+  );
+
+  const verifyLeadLinks = useCallback(
+    async (leadId: number): Promise<{ reachable: boolean; finalUrl?: string; error?: string }> => {
+      const target = leadsRef.current.find((l) => l.id === leadId);
+      if (!target || !target.website_url) {
+        return { reachable: false, error: 'No website URL on file' };
+      }
+
+      try {
+        const res = await fetch('/api/verify-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: target.website_url }),
+        });
+        const data = await res.json().catch(() => ({}));
+        const isReachable = Boolean(data?.reachable);
+
+        setLeads((prev) =>
+          prev.map((l) => {
+            if (l.id !== leadId) return l;
+
+            const existingSocials = Array.isArray(l.social_profiles) ? [...l.social_profiles] : [];
+            const mergeVerifiedSocial = (platform: string, url?: string | null) => {
+              if (!url) return;
+              const idx = existingSocials.findIndex(
+                (s) => s.platform.toLowerCase() === platform.toLowerCase()
+              );
+              if (idx >= 0) {
+                existingSocials[idx] = { platform, url, verified: true };
+              } else {
+                existingSocials.push({ platform, url, verified: true });
+              }
+            };
+
+            if (isReachable && data?.socials) {
+              mergeVerifiedSocial('Instagram', data.socials.instagram);
+              mergeVerifiedSocial('Facebook', data.socials.facebook);
+              mergeVerifiedSocial('LinkedIn', data.socials.linkedin);
+              mergeVerifiedSocial('Twitter', data.socials.twitter);
+            }
+
+            const mergedEmails = Array.from(
+              new Set([...(l.crawled_emails || []), ...((data?.emails as string[]) || [])])
+            );
+
+            return {
+              ...l,
+              website_url: isReachable && data.finalUrl ? data.finalUrl : l.website_url,
+              website_reachable: isReachable,
+              social_profiles: existingSocials,
+              crawled_emails: mergedEmails,
+            };
+          })
+        );
+
+        return {
+          reachable: isReachable,
+          finalUrl: data?.finalUrl,
+          error: data?.error,
+        };
+      } catch (err: any) {
+        return { reachable: false, error: err?.message || 'Verification failed' };
+      }
+    },
+    []
   );
 
   const deleteCampaigns = useCallback((ids: number[]) => {
@@ -1768,6 +1873,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateUser,
         getCampaign,
         createCampaign,
+        verifyLeadLinks,
         deleteCampaigns,
         recoverCampaigns,
         permanentDeleteCampaigns,

@@ -72,10 +72,10 @@ export function LeadContactBar({
           <a
             href={summary.socials.linkedin}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="p-1 rounded text-slate-500 hover:text-blue-700 hover:bg-blue-50 transition"
-            title="LinkedIn Profile"
+            title={summary.socialsVerified.linkedin ? 'Verified LinkedIn Profile' : 'Find on LinkedIn'}
           >
             <LinkedInIcon className="w-3.5 h-3.5" />
           </a>
@@ -83,10 +83,10 @@ export function LeadContactBar({
           <a
             href={summary.socials.instagram}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="p-1 rounded text-slate-500 hover:text-pink-600 hover:bg-pink-50 transition"
-            title="Instagram Profile"
+            title={summary.socialsVerified.instagram ? 'Verified Instagram Profile' : 'Find on Instagram'}
           >
             <InstagramIcon className="w-3.5 h-3.5" />
           </a>
@@ -94,10 +94,10 @@ export function LeadContactBar({
           <a
             href={summary.socials.twitter}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="p-1 rounded text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition"
-            title="Twitter / X Profile"
+            title={summary.socialsVerified.twitter ? 'Verified X / Twitter Profile' : 'Find on X / Twitter'}
           >
             <TwitterIcon className="w-3.5 h-3.5" />
           </a>
@@ -105,10 +105,10 @@ export function LeadContactBar({
           <a
             href={summary.socials.facebook}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="p-1 rounded text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-            title="Facebook Page"
+            title={summary.socialsVerified.facebook ? 'Verified Facebook Page' : 'Find on Facebook'}
           >
             <FacebookIcon className="w-3.5 h-3.5" />
           </a>
@@ -116,10 +116,10 @@ export function LeadContactBar({
           <a
             href={summary.socials.maps}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
             className="p-1 rounded text-slate-500 hover:text-amber-600 hover:bg-amber-50 transition"
-            title="Google Maps / Listing"
+            title="Open Google Maps Location"
           >
             <MapsPinIcon className="w-3.5 h-3.5" />
           </a>
@@ -216,53 +216,53 @@ export function LeadContactBar({
       {/* Social Media Strip */}
       <div className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-1.5">
         <span className="text-[10px] text-slate-400 block uppercase font-medium">
-          Verified Social Media Profiles
+          Social Media &amp; Maps Links
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <a
             href={summary.socials.linkedin}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 text-xs font-medium transition"
           >
             <LinkedInIcon className="w-3.5 h-3.5 text-blue-700" />
-            <span>LinkedIn</span>
+            <span>{summary.socialsVerified.linkedin ? 'LinkedIn' : 'Find on LinkedIn'}</span>
           </a>
 
           <a
             href={summary.socials.instagram}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-50 hover:bg-pink-50 text-slate-700 hover:text-pink-700 border border-slate-200 text-xs font-medium transition"
           >
             <InstagramIcon className="w-3.5 h-3.5 text-pink-600" />
-            <span>Instagram</span>
+            <span>{summary.socialsVerified.instagram ? 'Instagram' : 'Find on Instagram'}</span>
           </a>
 
           <a
             href={summary.socials.twitter}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-50 hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-slate-200 text-xs font-medium transition"
           >
             <TwitterIcon className="w-3.5 h-3.5 text-slate-900" />
-            <span>X / Twitter</span>
+            <span>{summary.socialsVerified.twitter ? 'X / Twitter' : 'Find on X'}</span>
           </a>
 
           <a
             href={summary.socials.facebook}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-800 border border-slate-200 text-xs font-medium transition"
           >
             <FacebookIcon className="w-3.5 h-3.5 text-blue-600" />
-            <span>Facebook</span>
+            <span>{summary.socialsVerified.facebook ? 'Facebook' : 'Find on Facebook'}</span>
           </a>
 
           <a
             href={summary.socials.maps}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-50 hover:bg-amber-50 text-slate-700 hover:text-amber-800 border border-slate-200 text-xs font-medium transition"
           >
             <MapsPinIcon className="w-3.5 h-3.5 text-amber-600" />

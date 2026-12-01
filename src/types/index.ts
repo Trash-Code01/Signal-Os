@@ -83,6 +83,7 @@ export interface Contact {
 export interface SocialProfile {
   platform: string;
   url: string;
+  verified?: boolean;
 }
 
 export interface AuditMetrics {
@@ -157,6 +158,7 @@ export interface Lead {
   contact_name?: string | null;
   website_url?: string | null;
   website_status: 'has_website' | 'no_website' | 'unknown';
+  website_reachable?: boolean | null;
   google_place_id?: string | null;
   rating?: number | null;
   review_count?: number | null;

@@ -1,7 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import type { Lead, TargetCountry } from '../types';
 import { useAppStore } from '../lib/store';
-import { getLeadContactSummary, getCrawledEmails, getSelectedEmails, getAllPhones, getCleanInstagramHandle } from '../lib/leadHelpers';
+import {
+  getLeadContactSummary,
+  getCrawledEmails,
+  getSelectedEmails,
+  getAllPhones,
+  getCleanInstagramHandle,
+  getWebsiteOpenUrl,
+  getWebsiteSearchUrl,
+} from '../lib/leadHelpers';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
 import { generateAiSdrPitch, type SdrAngle } from '../lib/geminiSdr';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from './SocialIcons';
@@ -723,17 +731,19 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                     Desktop 1440×900 and Mobile 390×844 capture highlighting conversion gaps and layout shifts.
                   </p>
                 </div>
-                {lead.website_url && (
-                  <a
-                    href={lead.website_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-xs text-blue-600 hover:underline font-semibold inline-flex items-center gap-1"
-                  >
-                    <span>Visit Live Website</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+                <a
+                  href={lead.website_url ? getWebsiteOpenUrl(lead) : getWebsiteSearchUrl(lead)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-blue-600 hover:underline font-semibold inline-flex items-center gap-1"
+                >
+                  <span>
+                    {lead.website_url && lead.website_reachable !== false
+                      ? 'Visit Live Website'
+                      : 'Find Website Online'}
+                  </span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
               </div>
 
               {hasWebsite ? (

@@ -70,7 +70,7 @@ export default function NewCampaignPage() {
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loading) return;
 
@@ -92,7 +92,7 @@ export default function NewCampaignPage() {
       `${countryProfile.flag} ${country} ${selectedStack.name} (${websiteBranch === 'no_website' ? 'No-Web' : 'Audit'})`;
 
     try {
-      const newCampaign = createCampaign({
+      const newCampaign = await createCampaign({
         name: generatedName,
         country,
         state_province: citiesList[0] || '',

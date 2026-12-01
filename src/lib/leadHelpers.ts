@@ -9,6 +9,14 @@ export interface LeadSocials {
   maps: string;
 }
 
+export interface LeadSocialVerifiedFlags {
+  linkedin: boolean;
+  instagram: boolean;
+  twitter: boolean;
+  facebook: boolean;
+  maps: boolean;
+}
+
 export interface LeadContactSummary {
   email: string;
   phone: string;
@@ -16,9 +24,47 @@ export interface LeadContactSummary {
   contactName: string;
   contactTitle: string;
   socials: LeadSocials;
+  socialsVerified: LeadSocialVerifiedFlags;
   channelPolicy: 'email_only' | 'email_and_whatsapp';
   isIndia: boolean;
   country: TargetCountry;
+}
+
+/**
+ * Normalizes any website or social URL so clicking it never resolves as a relative app route.
+ */
+export function normalizeWebsiteUrl(rawUrl?: string | null): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let clean = rawUrl.trim().replace(/['"<>]/g, '');
+  if (!clean) return null;
+  if (!/^https?:\/\//i.test(clean)) {
+    clean = `https://${clean.replace(/^\/+/, '')}`;
+  }
+  try {
+    const parsed = new URL(clean);
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function getWebsiteSearchUrl(lead: Partial<Lead>): string {
+  const query = [lead.name, lead.city, lead.country].filter(Boolean).join(' ');
+  return `https://www.google.com/search?q=${encodeURIComponent(query || 'business website')}`;
+}
+
+/**
+ * Returns the safest clickable URL for a lead's website:
+ * - normalized `https://` URL when present and not flagged unreachable
+ * - live Google Search fallback when the domain was found unreachable/offline
+ */
+export function getWebsiteOpenUrl(lead: Partial<Lead>): string {
+  const normalized = normalizeWebsiteUrl(lead.website_url);
+  if (normalized && lead.website_reachable !== false) {
+    return normalized;
+  }
+  return getWebsiteSearchUrl(lead);
 }
 
 /**
@@ -92,38 +138,51 @@ export function getLeadContactSummary(lead: Lead): LeadContactSummary {
     lead.contacts?.[0]?.title ||
     (isIndia ? 'Managing Director' : 'Principal / General Manager');
 
-  // Slug for realistic social URLs
-  const cleanSlug = lead.name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
+  const locationSuffix = [lead.city, lead.country].filter(Boolean).join(' ');
+  const searchQuery = [lead.name, lead.city].filter(Boolean).join(' ');
+  const mapsQuery = [lead.name, lead.address || lead.city, lead.country].filter(Boolean).join(' ');
 
-  // Extract from existing social_profiles if available
-  const existingLinkedin = lead.social_profiles?.find((s) => /linkedin/i.test(s.platform))?.url ||
-    lead.contacts?.[0]?.linkedin_url;
-  const existingInstagram = lead.social_profiles?.find((s) => /instagram/i.test(s.platform))?.url;
-  const existingTwitter = lead.social_profiles?.find((s) => /twitter|x\.com/i.test(s.platform))?.url;
-  const existingFacebook = lead.social_profiles?.find((s) => /facebook/i.test(s.platform))?.url;
-  const existingMaps = lead.discovery_sources?.find((d) => /maps|osm/i.test(d.channel))?.url;
+  // Only treat social URLs as direct profiles when explicitly verified (crawled from live site / OSM tags)
+  const findVerifiedSocial = (pattern: RegExp): string | null => {
+    const entry = lead.social_profiles?.find((s) => pattern.test(s.platform) && s.verified && s.url);
+    return normalizeWebsiteUrl(entry?.url);
+  };
 
-  const igHandle = getCleanInstagramHandle(lead);
+  const customInstagram = lead.instagram_handle
+    ? normalizeWebsiteUrl(`https://www.instagram.com/${lead.instagram_handle.replace(/^@/, '').trim()}/`)
+    : null;
+  const verifiedLinkedin = findVerifiedSocial(/linkedin/i);
+  const verifiedInstagram = findVerifiedSocial(/instagram/i) || customInstagram;
+  const verifiedTwitter = findVerifiedSocial(/twitter|x\.com|^x$/i);
+  const verifiedFacebook = findVerifiedSocial(/facebook/i);
+  const verifiedMaps =
+    findVerifiedSocial(/maps|google maps/i) ||
+    normalizeWebsiteUrl(lead.discovery_sources?.find((d) => /maps|osm/i.test(d.channel))?.url);
 
   const socials: LeadSocials = {
     linkedin:
-      existingLinkedin ||
-      `https://www.linkedin.com/company/${cleanSlug}`,
+      verifiedLinkedin ||
+      `https://www.linkedin.com/search/results/all/?keywords=${encodeURIComponent(searchQuery)}`,
     instagram:
-      existingInstagram ||
-      `https://www.instagram.com/${igHandle}/`,
+      verifiedInstagram ||
+      `https://www.google.com/search?q=${encodeURIComponent(`site:instagram.com "${lead.name}" ${lead.city || ''}`.trim())}`,
     twitter:
-      existingTwitter ||
-      `https://x.com/${cleanSlug.replace(/-/g, '')}`,
+      verifiedTwitter ||
+      `https://x.com/search?q=${encodeURIComponent(searchQuery)}`,
     facebook:
-      existingFacebook ||
-      `https://www.facebook.com/${cleanSlug}`,
+      verifiedFacebook ||
+      `https://www.facebook.com/search/top/?q=${encodeURIComponent(searchQuery)}`,
     maps:
-      existingMaps ||
-      `https://maps.google.com/?q=${encodeURIComponent(lead.name + ' ' + (lead.city || ''))}`,
+      verifiedMaps ||
+      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQuery || locationSuffix)}`,
+  };
+
+  const socialsVerified: LeadSocialVerifiedFlags = {
+    linkedin: Boolean(verifiedLinkedin),
+    instagram: Boolean(verifiedInstagram),
+    twitter: Boolean(verifiedTwitter),
+    facebook: Boolean(verifiedFacebook),
+    maps: Boolean(verifiedMaps),
   };
 
   return {
@@ -133,6 +192,7 @@ export function getLeadContactSummary(lead: Lead): LeadContactSummary {
     contactName,
     contactTitle,
     socials,
+    socialsVerified,
     channelPolicy: isIndia ? 'email_and_whatsapp' : 'email_only',
     isIndia,
     country,

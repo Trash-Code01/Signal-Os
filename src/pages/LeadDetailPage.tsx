@@ -1,9 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useAppStore } from '../lib/store';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES } from '../lib/constants';
 import { LeadContactBar } from '../components/LeadContactBar';
-import { getLeadContactSummary, getCrawledEmails, getSelectedEmails } from '../lib/leadHelpers';
+import {
+  getLeadContactSummary,
+  getCrawledEmails,
+  getSelectedEmails,
+  getWebsiteOpenUrl,
+  getWebsiteSearchUrl,
+  normalizeWebsiteUrl,
+} from '../lib/leadHelpers';
 import { LeadDetailModal } from '../components/LeadDetailModal';
 import {
   ArrowLeft,
@@ -39,13 +46,25 @@ export default function LeadDetailPage() {
     toggleLeadEmailSelection,
     geminiApiStatus,
     setIsApiKeyModalOpen,
+    verifyLeadLinks,
   } = useAppStore();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isVerifyingLink, setIsVerifyingLink] = useState(false);
+  const verifiedAttemptRef = useRef<Set<number>>(new Set());
 
   const leadId = Number(id);
   const lead = leads.find((l) => l.id === leadId);
+
+  useEffect(() => {
+    if (!lead || !lead.website_url) return;
+    if (lead.website_reachable === true || lead.website_reachable === false) return;
+    if (verifiedAttemptRef.current.has(lead.id)) return;
+    verifiedAttemptRef.current.add(lead.id);
+    setIsVerifyingLink(true);
+    verifyLeadLinks(lead.id).finally(() => setIsVerifyingLink(false));
+  }, [lead?.id, lead?.website_url, lead?.website_reachable, verifyLeadLinks]);
 
   if (!lead) {
     return (
@@ -98,23 +117,59 @@ export default function LeadDetailPage() {
               {lead.ticket_estimate || '₹2,50,000'}
             </span>
           </div>
-          <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1">
             <span>{lead.city}, {lead.country}</span>
             <span aria-hidden="true">·</span>
             <span>Stack: {stack.name}</span>
-            {lead.website_url && (
-              <>
-                <span aria-hidden="true">·</span>
+            <span aria-hidden="true">·</span>
+            {lead.website_url ? (
+              <div className="inline-flex flex-wrap items-center gap-2">
                 <a
-                  href={lead.website_url}
+                  href={getWebsiteOpenUrl(lead)}
                   target="_blank"
-                  rel="noreferrer"
-                  className="text-blue-600 hover:underline inline-flex items-center gap-1"
+                  rel="noopener noreferrer"
+                  className={`hover:underline inline-flex items-center gap-1 font-medium ${
+                    lead.website_reachable === false ? 'text-amber-700' : 'text-blue-600'
+                  }`}
+                  title={
+                    lead.website_reachable === false
+                      ? `${normalizeWebsiteUrl(lead.website_url)} appears offline — opens live web search`
+                      : `Open ${normalizeWebsiteUrl(lead.website_url)}`
+                  }
                 >
-                  <span>{lead.website_url}</span>
+                  <Globe className="w-3 h-3" />
+                  <span>
+                    {lead.website_reachable === false
+                      ? `Find "${lead.name}" Online`
+                      : normalizeWebsiteUrl(lead.website_url) || lead.website_url}
+                  </span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
-              </>
+                {isVerifyingLink ? (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                    Checking URL...
+                  </span>
+                ) : lead.website_reachable === true ? (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    Live Verified
+                  </span>
+                ) : lead.website_reachable === false ? (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                    Stored domain offline ({normalizeWebsiteUrl(lead.website_url)?.replace(/^https?:\/\//, '')})
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <a
+                href={getWebsiteSearchUrl(lead)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-blue-600 hover:underline inline-flex items-center gap-1 font-medium"
+              >
+                <Globe className="w-3 h-3" />
+                <span>Search Business Website</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             )}
           </div>
         </div>
