@@ -12,6 +12,7 @@ import {
   normalizeWebsiteUrl,
 } from '../lib/leadHelpers';
 import { LeadDetailModal } from '../components/LeadDetailModal';
+import { WebsiteScreenshot } from '../components/WebsiteScreenshot';
 import {
   ArrowLeft,
   Globe,
@@ -227,20 +228,8 @@ export default function LeadDetailPage() {
               </div>
 
               <div className="aspect-[4/3] bg-slate-100 rounded-lg border border-slate-200 overflow-hidden relative group">
-                {lead.desktop_screenshot_url ? (
-                  <img
-                    src={lead.desktop_screenshot_url}
-                    alt={`${lead.name} Desktop`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-xs text-slate-400 p-4">
-                    <Monitor className="w-8 h-8 mb-1 text-slate-300" />
-                    <span>Desktop Screenshot Frame</span>
-                  </div>
-                )}
-                <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow-sm">
+                <WebsiteScreenshot lead={lead} viewport="desktop" />
+                <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow-sm z-20 pointer-events-none">
                   Pin 1: Slow LCP 3.4s
                 </div>
               </div>
@@ -258,20 +247,8 @@ export default function LeadDetailPage() {
               </div>
 
               <div className="aspect-[4/3] bg-slate-100 rounded-lg border border-slate-200 overflow-hidden relative group">
-                {lead.mobile_screenshot_url ? (
-                  <img
-                    src={lead.mobile_screenshot_url}
-                    alt={`${lead.name} Mobile`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex flex-col items-center justify-center text-xs text-slate-400 p-4">
-                    <Smartphone className="w-8 h-8 mb-1 text-slate-300" />
-                    <span>Mobile Screenshot Frame</span>
-                  </div>
-                )}
-                <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow-sm">
+                <WebsiteScreenshot lead={lead} viewport="mobile" />
+                <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow-sm z-20 pointer-events-none">
                   Pin 2: CLS 0.28 Layout Shift
                 </div>
               </div>

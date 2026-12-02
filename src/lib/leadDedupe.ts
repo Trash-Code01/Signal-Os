@@ -1,4 +1,5 @@
 import type { Campaign, Lead, TargetCountry, WebsiteBranch } from '../types';
+import { getLiveScreenshotCandidates } from './leadHelpers';
 
 export function normalizeCompanyName(name?: string | null): string {
   return String(name || '')
@@ -354,10 +355,12 @@ export function mapDiscoveredBusinessesToLeads(
       verification_badges: hasLiveSite
         ? ['Live HTTP Website Verified', 'OpenStreetMap Listed']
         : ['OpenStreetMap Listed', 'No Website Opportunity'],
-      desktop_screenshot_url:
-        'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1440&h=900&fit=crop',
-      mobile_screenshot_url:
-        'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=390&h=844&fit=crop',
+      desktop_screenshot_url: hasLiveSite
+        ? getLiveScreenshotCandidates(item.website_url, 'desktop')[0]
+        : undefined,
+      mobile_screenshot_url: hasLiveSite
+        ? getLiveScreenshotCandidates(item.website_url, 'mobile')[0]
+        : undefined,
       detected_ui_ux_gap: hasLiveSite
         ? 'Homepage lacks an interactive quote/booking flow tuned for mobile visitors.'
         : 'No dedicated owned website found.',
@@ -582,8 +585,8 @@ export function buildUniqueLeadsForCampaign(
       staging_status: 'staging',
       verification_score: score,
       verification_badges: ['Website mailto: Verified', 'Free DNS MX Active', 'Directory Corroborated'],
-      desktop_screenshot_url: 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1440&h=900&fit=crop',
-      mobile_screenshot_url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=390&h=844&fit=crop',
+      desktop_screenshot_url: undefined,
+      mobile_screenshot_url: undefined,
       detected_ui_ux_gap: hasSite
         ? 'Homepage lacks a structured instant quote calculator and real-time slot booking widget.'
         : 'Zero digital storefront presence. All prospective customers default to web-enabled competitors.',

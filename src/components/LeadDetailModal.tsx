@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import type { Lead, TargetCountry } from '../types';
 import { useAppStore } from '../lib/store';
 import {
@@ -13,6 +13,7 @@ import {
 import { INDUSTRY_STACKS, COUNTRY_PROFILES, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
 import { generateAiSdrPitch, type SdrAngle } from '../lib/geminiSdr';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from './SocialIcons';
+import { WebsiteScreenshot } from './WebsiteScreenshot';
 import {
   X,
   Globe,
@@ -47,6 +48,7 @@ interface LeadDetailModalProps {
 
 export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailModalProps) {
   const {
+    leads,
     updateLead,
     addLeadActivity,
     sendSingleWhatsAppOutreach,
@@ -55,7 +57,9 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
     geminiApiStatus,
     setIsApiKeyModalOpen,
     incrementGeminiUsage,
+    verifyLeadLinks,
   } = useAppStore();
+  const verifiedModalIds = useRef<Set<number>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'pitch' | 'screenshots' | 'crawled_emails' | 'contacts'>('pitch');
   const [selectedAngle, setSelectedAngle] = useState<SdrAngle>('screenshot_gap');
@@ -105,13 +109,22 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
     }
   }, [lead]);
 
+  useEffect(() => {
+    if (isOpen && lead && lead.website_url && lead.website_reachable == null && !verifiedModalIds.current.has(lead.id)) {
+      verifiedModalIds.current.add(lead.id);
+      verifyLeadLinks(lead.id);
+    }
+  }, [isOpen, lead?.id, lead?.website_url, lead?.website_reachable, verifyLeadLinks]);
+
   if (!isOpen || !lead) return null;
 
-  const stack = INDUSTRY_STACKS.find((s) => s.id === lead.industry_stack_id) || INDUSTRY_STACKS[0];
-  const summary = getLeadContactSummary(lead);
-  const allPhones = getAllPhones(lead);
-  const isIndia = lead.country === 'India';
-  const hasWebsite = lead.website_status === 'has_website' && Boolean(lead.website_url);
+  const activeLead = leads.find((l) => l.id === lead.id) || lead;
+
+  const stack = INDUSTRY_STACKS.find((s) => s.id === activeLead.industry_stack_id) || INDUSTRY_STACKS[0];
+  const summary = getLeadContactSummary(activeLead);
+  const allPhones = getAllPhones(activeLead);
+  const isIndia = activeLead.country === 'India';
+  const hasWebsite = activeLead.website_status === 'has_website' && Boolean(activeLead.website_url);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -760,13 +773,8 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                     </div>
 
                     <div className="aspect-[16/10] bg-slate-100 rounded-xl border border-slate-200 overflow-hidden relative group shadow-xs">
-                      <img
-                        src={lead.desktop_screenshot_url || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=1440&h=900&fit=crop'}
-                        alt={`${lead.name} Desktop`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute top-3 right-3 bg-red-600 text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-sm">
+                      <WebsiteScreenshot lead={activeLead} viewport="desktop" />
+                      <div className="absolute top-3 right-3 bg-red-600 text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-sm z-20 pointer-events-none">
                         Pin 1: Missing RFQ Cart
                       </div>
                     </div>
@@ -784,13 +792,8 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                     </div>
 
                     <div className="aspect-[16/10] bg-slate-100 rounded-xl border border-slate-200 overflow-hidden relative group shadow-xs">
-                      <img
-                        src={lead.mobile_screenshot_url || 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=390&h=844&fit=crop'}
-                        alt={`${lead.name} Mobile`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute top-3 right-3 bg-red-600 text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-sm">
+                      <WebsiteScreenshot lead={activeLead} viewport="mobile" />
+                      <div className="absolute top-3 right-3 bg-red-600 text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-sm z-20 pointer-events-none">
                         Pin 2: Slow 3.4s LCP
                       </div>
                     </div>
