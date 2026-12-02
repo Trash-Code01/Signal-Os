@@ -41,6 +41,19 @@ export function WebsiteScreenshot({ lead, viewport }: WebsiteScreenshotProps) {
   }, [lead.id, normalizedWebsite, viewport, cacheBust]);
 
   const currentSrc = candidates[attemptIdx];
+
+  useEffect(() => {
+    if (!currentSrc || isLoaded || allFailed) return;
+    const timer = setTimeout(() => {
+      if (attemptIdx + 1 < candidates.length) {
+        setAttemptIdx((prev) => prev + 1);
+      } else {
+        setAllFailed(true);
+      }
+    }, 18000);
+    return () => clearTimeout(timer);
+  }, [currentSrc, isLoaded, allFailed, attemptIdx, candidates.length]);
+
   const isDesktop = viewport === 'desktop';
 
   if (!normalizedWebsite || lead.website_reachable === false || !currentSrc || allFailed) {
@@ -88,7 +101,19 @@ export function WebsiteScreenshot({ lead, viewport }: WebsiteScreenshotProps) {
         src={currentSrc}
         alt={`${lead.name} ${isDesktop ? 'Desktop' : 'Mobile'} live website screenshot`}
         referrerPolicy="no-referrer"
-        onLoad={() => setIsLoaded(true)}
+        onLoad={(e) => {
+          const img = e.currentTarget;
+          if (img.naturalWidth < 200 || img.naturalHeight < 120) {
+            if (attemptIdx + 1 < candidates.length) {
+              setAttemptIdx((prev) => prev + 1);
+              setIsLoaded(false);
+            } else {
+              setAllFailed(true);
+            }
+            return;
+          }
+          setIsLoaded(true);
+        }}
         onError={() => {
           if (attemptIdx + 1 < candidates.length) {
             setAttemptIdx((prev) => prev + 1);

@@ -103,12 +103,12 @@ export function getCleanInstagramHandle(lead: Lead): string {
  * are always present for both Indian and International leads.
  */
 /**
- * Returns true if a screenshot URL is an old synthetic/Unsplash stock photo rather than a live site capture.
+ * Returns true if a screenshot URL is an old synthetic/Unsplash stock photo or rate-limited dynamic proxy.
  */
 export function isPlaceholderScreenshotUrl(url?: string | null): boolean {
   if (!url || typeof url !== 'string') return true;
   const lower = url.trim().toLowerCase();
-  return !lower || lower.includes('images.unsplash.com');
+  return !lower || lower.includes('images.unsplash.com') || lower.includes('api.microlink.io');
 }
 
 /**
@@ -125,20 +125,22 @@ export function getLiveScreenshotCandidates(
   const isDesktop = viewport === 'desktop';
   const width = isDesktop ? 1440 : 390;
   const height = isDesktop ? 900 : 844;
+  const maxAgeSeg = cacheBust ? 'maxAge/0/' : '';
+  const deviceSeg = isDesktop ? '' : 'iphone6/';
+
+  const thum = `https://image.thum.io/get/${maxAgeSeg}wait/3/width/${width}/crop/${height}/${deviceSeg}noanimate/${normalized}`;
+
   const mobileFlag = isDesktop ? '' : '&viewport.isMobile=true';
   const forceParam = cacheBust ? `&force=true&t=${cacheBust}` : '';
-
   const microlink = `https://api.microlink.io/?url=${encodeURIComponent(
     normalized
   )}&screenshot=true&meta=false&embed=screenshot.url&viewport.width=${width}&viewport.height=${height}${mobileFlag}${forceParam}`;
-
-  const thum = `https://image.thum.io/get/width/${width}/crop/${height}/noanimate/${normalized}`;
 
   const mshots = `https://s0.wp.com/mshots/v1/${encodeURIComponent(normalized)}?w=${
     isDesktop ? 1280 : 400
   }&h=${isDesktop ? 800 : 720}`;
 
-  return [microlink, thum, mshots];
+  return [thum, microlink, mshots];
 }
 
 export function getLeadContactSummary(lead: Lead): LeadContactSummary {
