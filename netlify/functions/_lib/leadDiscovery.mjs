@@ -250,10 +250,16 @@ export async function verifyAndCrawlWebsite(rawUrl, timeoutMs = 2800) {
 
 export async function discoverLiveBusinesses(params = {}) {
   const country = String(params.country || 'USA').trim();
-  const cities =
+  const rawCities =
     Array.isArray(params.cities) && params.cities.length > 0
       ? params.cities
-      : [String(params.city || 'Dallas').trim()];
+      : [String(params.city || 'Dallas')];
+  const parsedCities = rawCities
+    .flatMap((c) => String(c || '').split(/[,;|\n]+/))
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const targetCities = (parsedCities.length > 0 ? Array.from(new Set(parsedCities)) : ['Dallas']).slice(0, 6);
+
   const industryKey = String(params.industry_stack_id || params.industry || 'clinics_healthcare');
   const subIndustry = String(params.sub_industry || '').trim();
   const target = Math.min(Math.max(1, Number(params.target || 20)), 150);
@@ -271,39 +277,59 @@ export async function discoverLiveBusinesses(params = {}) {
     )
   );
 
-  const kwList =
-    STACK_KEYWORDS[industryKey] ||
-    (subIndustry ? [subIndustry.split('&')[0].trim()] : [industryKey.replace(/_/g, ' ')]);
+  // Build keyword list (supports both preset stacks and user-entered custom industries)
+  let kwList = [];
+  if (industryKey !== 'custom' && STACK_KEYWORDS[industryKey]) {
+    kwList = STACK_KEYWORDS[industryKey];
+  } else {
+    const customTerms = (subIndustry || industryKey.replace(/_/g, ' '))
+      .split(/[,/|]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const expanded = new Set(customTerms);
+    for (const term of customTerms) {
+      if (!term.includes(' ')) {
+        expanded.add(`${term} company`);
+        expanded.add(`${term} services`);
+      } else {
+        expanded.add(term.split(' ')[0]);
+      }
+    }
+    kwList = Array.from(expanded).slice(0, 6);
+  }
+  if (kwList.length === 0) kwList = ['business'];
 
-  const targetCities = cities.slice(0, 3);
-  const queries = [];
-  for (const city of targetCities) {
-    for (const kw of kwList.slice(0, 8)) {
-      queries.push(`${kw} ${city}`);
+  // Round-robin interleave queries across ALL target cities so every city gets equal coverage
+  const querySpecs = [];
+  const maxQueries = Math.min(12, Math.max(6, targetCities.length * 3));
+  for (let kIdx = 0; kIdx < kwList.length && querySpecs.length < maxQueries; kIdx++) {
+    for (const city of targetCities) {
+      if (querySpecs.length >= maxQueries) break;
+      querySpecs.push({ query: `${kwList[kIdx]} ${city}`, targetCity: city });
     }
   }
-  const cappedQueries = queries.slice(0, 10);
 
   // 1. Fetch real businesses across expanded queries in parallel from Photon (OpenStreetMap)
-  const photonFeatures = [];
+  const featuresByCity = new Map(targetCities.map((c) => [c, []]));
   const seenOsm = new Set();
 
   const photonResults = await Promise.allSettled(
-    cappedQueries.map(async (q) => {
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=35`;
+    querySpecs.map(async (spec) => {
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(spec.query)}&limit=35`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
         signal: AbortSignal.timeout(3500),
       });
-      if (!res.ok) return [];
+      if (!res.ok) return { spec, features: [] };
       const data = await res.json();
-      return data?.features || [];
+      return { spec, features: data?.features || [] };
     })
   );
 
   for (const r of photonResults) {
     if (r.status !== 'fulfilled') continue;
-    for (const f of r.value) {
+    const { spec, features } = r.value;
+    for (const f of features) {
       const p = f?.properties || {};
       if (!p.osm_id || !p.osm_type || !p.name) continue;
       if (expectedCountryCode && p.countrycode && p.countrycode.toUpperCase() !== expectedCountryCode) {
@@ -313,9 +339,26 @@ export async function discoverLiveBusinesses(params = {}) {
       const key = `${p.osm_type}${p.osm_id}`;
       if (!seenOsm.has(key)) {
         seenOsm.add(key);
-        photonFeatures.push(f);
+        f.__targetCity = spec.targetCity;
+        featuresByCity.get(spec.targetCity)?.push(f);
       }
     }
+  }
+
+  // Interleave features evenly across all target cities
+  const photonFeatures = [];
+  let round = 0;
+  let addedInRound = true;
+  while (addedInRound && photonFeatures.length < 150) {
+    addedInRound = false;
+    for (const city of targetCities) {
+      const list = featuresByCity.get(city) || [];
+      if (round < list.length) {
+        photonFeatures.push(list[round]);
+        addedInRound = true;
+      }
+    }
+    round += 1;
   }
 
   if (photonFeatures.length === 0) {
@@ -378,7 +421,7 @@ export async function discoverLiveBusinesses(params = {}) {
       const rawPhone = tags.phone || tags['contact:phone'] || tags['contact:mobile'] || '';
       const rawEmail = tags.email || tags['contact:email'] || '';
       const cityVal =
-        p.city || addr.city || addr.town || addr.suburb || addr.county || primaryCity;
+        p.city || addr.city || addr.town || addr.suburb || addr.county || f.__targetCity || primaryCity;
       const streetParts = [
         p.housenumber || addr.house_number,
         p.street || addr.road,

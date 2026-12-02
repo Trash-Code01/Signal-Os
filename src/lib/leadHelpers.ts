@@ -103,16 +103,42 @@ export function getCleanInstagramHandle(lead: Lead): string {
  * are always present for both Indian and International leads.
  */
 /**
- * Returns true if a screenshot URL is an old synthetic/Unsplash stock photo or rate-limited dynamic proxy.
+ * Parses a Target Cities input string supporting comma, semicolon, pipe, or newline separators.
+ */
+export function parseCitiesInput(raw?: string | null): string[] {
+  if (!raw || typeof raw !== 'string') return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(/[,;|\n]+/)) {
+    const clean = part.trim().replace(/\s+/g, ' ');
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+/**
+ * Returns true if a screenshot URL is an old synthetic stock photo or direct third-party proxy
+ * that should be superseded by our live `/api/screenshot` proxy.
  */
 export function isPlaceholderScreenshotUrl(url?: string | null): boolean {
   if (!url || typeof url !== 'string') return true;
   const lower = url.trim().toLowerCase();
-  return !lower || lower.includes('images.unsplash.com') || lower.includes('api.microlink.io');
+  return (
+    !lower ||
+    lower.includes('images.unsplash.com') ||
+    lower.includes('api.microlink.io') ||
+    lower.includes('image.thum.io')
+  );
 }
 
 /**
- * Builds ordered real headless browser screenshot URLs for Desktop (1440x900) and Mobile (390x844).
+ * Builds ordered real headless browser screenshot URLs for Desktop and Mobile,
+ * prioritizing our server-side `/api/screenshot` endpoint (which handles mShots warmup + thum.io iphone6).
  */
 export function getLiveScreenshotCandidates(
   websiteUrl?: string | null,
@@ -127,20 +153,19 @@ export function getLiveScreenshotCandidates(
   const height = isDesktop ? 900 : 844;
   const maxAgeSeg = cacheBust ? 'maxAge/0/' : '';
   const deviceSeg = isDesktop ? '' : 'iphone6/';
+  const bustParam = cacheBust ? `&t=${cacheBust}` : '';
+
+  const proxyCapture = `/api/screenshot?url=${encodeURIComponent(
+    normalized
+  )}&viewport=${viewport}${bustParam}`;
 
   const thum = `https://image.thum.io/get/${maxAgeSeg}wait/3/width/${width}/crop/${height}/${deviceSeg}noanimate/${normalized}`;
 
-  const mobileFlag = isDesktop ? '' : '&viewport.isMobile=true';
-  const forceParam = cacheBust ? `&force=true&t=${cacheBust}` : '';
-  const microlink = `https://api.microlink.io/?url=${encodeURIComponent(
-    normalized
-  )}&screenshot=true&meta=false&embed=screenshot.url&viewport.width=${width}&viewport.height=${height}${mobileFlag}${forceParam}`;
-
   const mshots = `https://s0.wp.com/mshots/v1/${encodeURIComponent(normalized)}?w=${
-    isDesktop ? 1280 : 400
-  }&h=${isDesktop ? 800 : 720}`;
+    isDesktop ? 1280 : 390
+  }&h=${isDesktop ? 800 : 844}`;
 
-  return [thum, microlink, mshots];
+  return [proxyCapture, thum, mshots];
 }
 
 export function getLeadContactSummary(lead: Lead): LeadContactSummary {

@@ -13,6 +13,7 @@ import {
   getWebsiteOpenUrl,
   getWebsiteSearchUrl,
   normalizeWebsiteUrl,
+  parseCitiesInput,
 } from '../lib/leadHelpers';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from '../components/SocialIcons';
 import { LeadDetailModal } from '../components/LeadDetailModal';
@@ -94,6 +95,7 @@ export default function OutreachPage() {
   const [showQuickGenModal, setShowQuickGenModal] = useState(false);
   const [quickGenQuantity, setQuickGenQuantity] = useState(50);
   const [quickGenIndustry, setQuickGenIndustry] = useState('b2b_manufacturing');
+  const [quickGenCustomIndustry, setQuickGenCustomIndustry] = useState('');
   const [quickGenCountry, setQuickGenCountry] = useState<TargetCountry>('USA');
   const [quickGenCity, setQuickGenCity] = useState('Dallas, Austin, Houston');
   const [isGenerating, setIsGenerating] = useState(false);
@@ -302,30 +304,41 @@ export default function OutreachPage() {
 
   const handleQuickLeadGenSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const isCustom = quickGenIndustry === 'custom';
+    const customLabel = quickGenCustomIndustry.trim();
+    if (isCustom && !customLabel) {
+      showToast('Please enter a custom industry to search.');
+      return;
+    }
+
     setIsGenerating(true);
 
     const stack = INDUSTRY_STACKS.find((s) => s.id === quickGenIndustry) || INDUSTRY_STACKS[0];
-    const citiesList = quickGenCity.split(',').map((c) => c.trim()).filter(Boolean);
+    const citiesList = parseCitiesInput(quickGenCity);
+    const industryLabel = isCustom ? customLabel : stack.name;
+    const industrySlug = isCustom
+      ? customLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'custom'
+      : stack.id;
 
     try {
       const newCampaign = await createCampaign({
-        name: `${quickGenCountry} ${citiesList[0] || 'Metro'} ${stack.name} Discovery Run`,
+        name: `${quickGenCountry} ${citiesList.slice(0, 2).join(' + ') || 'Metro'} ${industryLabel} Run`,
         country: quickGenCountry,
         cities: citiesList.length ? citiesList : ['Metropolitan'],
-        industry: stack.id,
-        sub_industry: stack.name,
+        industry: industrySlug,
+        sub_industry: industryLabel,
         target_quantity: Number(quickGenQuantity),
         min_quality_score: 75,
         discovery_channels: ['google_maps', 'web_crawler', 'business_directories'],
         website_filter: 'has_website',
         personal_email_enabled: true,
         phone_enabled: true,
-        industry_stack_id: stack.id,
+        industry_stack_id: isCustom ? 'custom' : stack.id,
       });
 
       setShowQuickGenModal(false);
       setSelectedCampaignId(newCampaign.id);
-      showToast(`Generated unique verified leads for ${newCampaign.name}!`);
+      showToast(`Generated ${newCampaign.progress || newCampaign.target} unique leads for ${newCampaign.name}!`);
     } finally {
       setIsGenerating(false);
     }
@@ -1158,8 +1171,8 @@ export default function OutreachPage() {
               </div>
 
               {/* Industry Stack */}
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+              <div className="space-y-2">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
                   Industry Stack
                 </label>
                 <select
@@ -1172,20 +1185,44 @@ export default function OutreachPage() {
                       #{s.num} {s.name} ({s.currency_range[quickGenCountry] || s.currency_range.India})
                     </option>
                   ))}
+                  <option value="custom">✨ Custom Industry (Type &amp; Search Any Niche)</option>
                 </select>
+                {quickGenIndustry === 'custom' && (
+                  <input
+                    type="text"
+                    value={quickGenCustomIndustry}
+                    onChange={(e) => setQuickGenCustomIndustry(e.target.value)}
+                    placeholder="Type custom industry (e.g. Law Firm, Dental Implants, Bakery, Logistics)..."
+                    className="w-full px-3 py-2 text-xs bg-indigo-50/60 border border-indigo-300 rounded-lg focus:bg-white focus:outline-none focus:border-indigo-600 placeholder:text-slate-400"
+                    required
+                  />
+                )}
               </div>
 
               {/* Cities */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5">
-                  Target Cities (Comma Separated)
+                  Target Cities / Hubs (Comma Separated)
                 </label>
                 <input
                   type="text"
                   value={quickGenCity}
                   onChange={(e) => setQuickGenCity(e.target.value)}
+                  placeholder="e.g. New Delhi, Mumbai, Gurugram"
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-500"
                 />
+                {parseCitiesInput(quickGenCity).length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                    {parseCitiesInput(quickGenCity).map((city) => (
+                      <span
+                        key={city}
+                        className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-800 text-[10px] font-medium"
+                      >
+                        {city}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Target Volume (10, 50, 100, 500, 1000, 2000 leads) */}

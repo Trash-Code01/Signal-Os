@@ -1,0 +1,34 @@
+import { captureWebsiteScreenshot } from './_lib/screenshot.mjs';
+
+export const handler = async (event) => {
+  const url = event?.queryStringParameters?.url || '';
+  const viewport = event?.queryStringParameters?.viewport === 'mobile' ? 'mobile' : 'desktop';
+
+  if (!url) {
+    return {
+      statusCode: 400,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: 'Missing url query parameter' }),
+    };
+  }
+
+  const result = await captureWebsiteScreenshot(url, viewport);
+  if (!result.ok || !result.buffer) {
+    return {
+      statusCode: 502,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ error: result.error || 'Screenshot capture failed' }),
+    };
+  }
+
+  return {
+    statusCode: 200,
+    headers: {
+      'Content-Type': result.contentType || 'image/jpeg',
+      'Cache-Control': 'public, max-age=3600',
+      'Access-Control-Allow-Origin': '*',
+    },
+    body: result.buffer.toString('base64'),
+    isBase64Encoded: true,
+  };
+};

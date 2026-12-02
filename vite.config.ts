@@ -14,6 +14,7 @@ import {
   discoverLiveBusinesses,
   verifyAndCrawlWebsite,
 } from './netlify/functions/_lib/leadDiscovery.mjs';
+import { captureWebsiteScreenshot } from './netlify/functions/_lib/screenshot.mjs';
 
 function readJsonBody(req: IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -123,7 +124,31 @@ function hostingerMailPlugin(): Plugin {
         }
       });
 
-      // 7. Send WhatsApp via pywhatkit Runner Endpoint
+      // 7. Capture Live Desktop/Mobile Screenshot (Server-side proxy with mShots warmup + thum.io iphone6)
+      server.middlewares.use('/api/screenshot', async (req, res) => {
+        try {
+          const parsed = new URL(req.url || '/', 'http://localhost:3000');
+          const targetUrl = parsed.searchParams.get('url') || '';
+          const viewport = parsed.searchParams.get('viewport') === 'mobile' ? 'mobile' : 'desktop';
+          if (!targetUrl) {
+            sendJson(res, 400, { error: 'Missing url parameter' });
+            return;
+          }
+          const result = await captureWebsiteScreenshot(targetUrl, viewport);
+          if (!result.ok || !result.buffer) {
+            sendJson(res, 502, { error: result.error || 'Capture failed' });
+            return;
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', result.contentType || 'image/jpeg');
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          res.end(result.buffer);
+        } catch (err: any) {
+          sendJson(res, 500, { error: err?.message || 'Screenshot proxy error' });
+        }
+      });
+
+      // 8. Send WhatsApp via pywhatkit Runner Endpoint
       server.middlewares.use('/api/send-whatsapp', async (req, res) => {
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'Method not allowed' });

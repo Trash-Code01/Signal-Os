@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAppStore } from '../lib/store';
 import { ContactOptions } from '../components/ContactOptions';
+import { parseCitiesInput } from '../lib/leadHelpers';
 import {
   DISCOVERY_CHANNELS,
   WEBSITE_OPTIONS,
@@ -34,6 +35,7 @@ export default function NewCampaignPage() {
   const [country, setCountry] = useState<TargetCountry>('India');
   const [websiteBranch, setWebsiteBranch] = useState<WebsiteBranch>('has_website');
   const [selectedStackId, setSelectedStackId] = useState<string>('b2b_manufacturing');
+  const [customIndustry, setCustomIndustry] = useState('');
   const [campaignName, setCampaignName] = useState('');
   const [targetCities, setTargetCities] = useState('Delhi NCR, Gurugram, Noida, Mumbai');
   const [targetQuantity, setTargetQuantity] = useState(25);
@@ -48,7 +50,12 @@ export default function NewCampaignPage() {
     phone_enabled: currentUser.phone_enabled,
   });
 
+  const isCustomIndustry = selectedStackId === 'custom';
   const selectedStack = INDUSTRY_STACKS.find((s) => s.id === selectedStackId) || INDUSTRY_STACKS[0];
+  const effectiveIndustryName = isCustomIndustry
+    ? customIndustry.trim() || 'Custom Industry'
+    : selectedStack.name;
+  const parsedCities = parseCitiesInput(targetCities);
   const countryProfile = COUNTRY_PROFILES[country];
 
   const handleCountrySelect = (c: TargetCountry) => {
@@ -79,17 +86,25 @@ export default function NewCampaignPage() {
       return;
     }
 
+    if (isCustomIndustry && !customIndustry.trim()) {
+      setError('Please enter your custom industry or niche to search.');
+      setStep(2);
+      return;
+    }
+
     setLoading(true);
     setError('');
 
-    const citiesList = targetCities
-      .split(',')
-      .map((c) => c.trim())
-      .filter(Boolean);
+    const citiesList = parseCitiesInput(targetCities);
+    const customSlug = customIndustry
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '');
 
     const generatedName =
       campaignName.trim() ||
-      `${countryProfile.flag} ${country} ${selectedStack.name} (${websiteBranch === 'no_website' ? 'No-Web' : 'Audit'})`;
+      `${countryProfile.flag} ${country} ${effectiveIndustryName} (${websiteBranch === 'no_website' ? 'No-Web' : 'Audit'})`;
 
     try {
       const newCampaign = await createCampaign({
@@ -97,15 +112,15 @@ export default function NewCampaignPage() {
         country,
         state_province: citiesList[0] || '',
         cities: citiesList.length ? citiesList : ['Metropolitan District'],
-        industry: selectedStack.id,
-        sub_industry: selectedStack.name,
+        industry: isCustomIndustry ? customSlug || 'custom' : selectedStack.id,
+        sub_industry: isCustomIndustry ? customIndustry.trim() : selectedStack.name,
         target_quantity: Number(targetQuantity),
         min_quality_score: Number(minScore),
         discovery_channels: channels,
         website_filter: websiteBranch,
         personal_email_enabled: lookupOptions.personal_email_enabled,
         phone_enabled: lookupOptions.phone_enabled,
-        industry_stack_id: selectedStackId,
+        industry_stack_id: isCustomIndustry ? 'custom' : selectedStackId,
       });
 
       // Route to jobs discovery page with immediate outreach trigger
@@ -277,12 +292,27 @@ export default function NewCampaignPage() {
                   type="text"
                   value={targetCities}
                   onChange={(e) => setTargetCities(e.target.value)}
-                  placeholder="e.g. Delhi NCR, Gurugram, Mumbai"
+                  placeholder="e.g. New Delhi, Mumbai, Bengaluru"
                   className="w-full px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500 placeholder:text-slate-400"
                 />
                 <span className="text-[11px] text-slate-500 block mt-1">
-                  Separate multiple cities with commas to distribute crawler discovery.
+                  Separate multiple cities with commas (e.g. <code className="font-mono text-slate-700">New Delhi, Mumbai</code>) to target and search every city evenly.
                 </span>
+                {parsedCities.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider">
+                      Targeting {parsedCities.length} {parsedCities.length === 1 ? 'City' : 'Cities'}:
+                    </span>
+                    {parsedCities.map((city) => (
+                      <span
+                        key={city}
+                        className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-medium"
+                      >
+                        {city}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end pt-2">
@@ -338,7 +368,51 @@ export default function NewCampaignPage() {
                     </button>
                   );
                 })}
+
+                {/* #11 Custom Industry Option */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedStackId('custom')}
+                  className={`p-3.5 rounded-xl border text-left transition cursor-pointer sm:col-span-2 ${
+                    isCustomIndustry
+                      ? 'bg-indigo-50 border-indigo-500 shadow-xs ring-1 ring-indigo-500'
+                      : 'bg-slate-50 border-dashed border-slate-300 hover:bg-white hover:border-slate-400'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                      #11 Custom Industry / Niche Search
+                    </span>
+                    <span className="text-[11px] font-mono text-indigo-700 font-semibold">Any Industry</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                    Type any specific industry, profession, or keyword (e.g. Law Firm, Dental Implants, Interior Designer, Bakery, Logistics) and discover matching businesses across your target cities.
+                  </p>
+                </button>
               </div>
+
+              {isCustomIndustry && (
+                <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-indigo-900">
+                    Enter Custom Industry to Search
+                  </label>
+                  <input
+                    type="text"
+                    value={customIndustry}
+                    onChange={(e) => {
+                      setCustomIndustry(e.target.value);
+                      if (error) setError('');
+                    }}
+                    placeholder="e.g. Law Firm, Architecture Studio, Pet Grooming, Logistics, Bakery..."
+                    className="w-full px-3.5 py-2.5 rounded-lg bg-white border border-indigo-300 text-xs text-slate-900 focus:outline-none focus:border-indigo-600 placeholder:text-slate-400"
+                    autoFocus
+                  />
+                  <p className="text-[11px] text-indigo-700">
+                    You can also enter comma-separated keywords (e.g. <code className="font-mono">dentist, orthodontist</code>) to broaden live discovery.
+                  </p>
+                </div>
+              )}
 
               <div className="flex justify-between items-center pt-2">
                 <button
@@ -350,7 +424,14 @@ export default function NewCampaignPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStep(3)}
+                  onClick={() => {
+                    if (isCustomIndustry && !customIndustry.trim()) {
+                      setError('Please enter your custom industry or niche before continuing.');
+                      return;
+                    }
+                    setError('');
+                    setStep(3);
+                  }}
                   className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-2 transition cursor-pointer shadow-xs"
                 >
                   <span>Next: Channels & Discovery Tuning</span>
@@ -372,7 +453,7 @@ export default function NewCampaignPage() {
                   type="text"
                   value={campaignName}
                   onChange={(e) => setCampaignName(e.target.value)}
-                  placeholder={`${countryProfile.flag} ${country} ${selectedStack.name} Run`}
+                  placeholder={`${countryProfile.flag} ${country} ${effectiveIndustryName} Run`}
                   className="w-full px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500 placeholder:text-slate-400"
                 />
               </div>
@@ -545,9 +626,16 @@ export default function NewCampaignPage() {
               </div>
 
               <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500">Target Cities ({parsedCities.length || 1}):</span>
+                <span className="font-semibold text-slate-900 truncate max-w-[180px] text-right">
+                  {parsedCities.join(', ') || 'Metropolitan'}
+                </span>
+              </div>
+
+              <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">Industry Stack:</span>
                 <span className="font-semibold text-slate-900 truncate max-w-[180px] text-right">
-                  #{selectedStack.num} {selectedStack.name}
+                  {isCustomIndustry ? `Custom: ${effectiveIndustryName}` : `#${selectedStack.num} ${selectedStack.name}`}
                 </span>
               </div>
 
