@@ -240,7 +240,26 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       const saved = localStorage.getItem(STORAGE_KEY_LEADS);
       const parsed = saved ? JSON.parse(saved) : INITIAL_LEADS;
-      return Array.isArray(parsed) ? dedupeLeadList(parsed) : INITIAL_LEADS;
+      if (!Array.isArray(parsed)) return INITIAL_LEADS;
+
+      const savedCampaignsRaw = localStorage.getItem(STORAGE_KEY_CAMPAIGNS);
+      const savedCampaignIds = new Set<number>(
+        (savedCampaignsRaw ? JSON.parse(savedCampaignsRaw) : INITIAL_CAMPAIGNS)
+          .map((c: any) => Number(c?.id))
+          .filter(Boolean)
+      );
+
+      const repaired = parsed.map((l: Lead) => {
+        if (
+          l?.campaign_id &&
+          !savedCampaignIds.has(l.campaign_id) &&
+          savedCampaignIds.has(l.campaign_id - 50000)
+        ) {
+          return { ...l, campaign_id: l.campaign_id - 50000 };
+        }
+        return l;
+      });
+      return dedupeLeadList(repaired);
     } catch {
       return INITIAL_LEADS;
     }
@@ -994,8 +1013,23 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setCampaigns((prev) => [newCampaign, ...prev]);
 
       // Fetch real live businesses with HTTP-verified websites & crawled socials first
+      const requestedTarget = Math.min(Math.max(1, data.target_quantity), 250);
       let discoveredItems: DiscoveredBusinessInput[] = [];
       try {
+        const currentLeads = leadsRef.current;
+        const excludeNames = currentLeads.map((l) => l.name).filter(Boolean).slice(0, 300);
+        const excludeDomains = currentLeads
+          .map((l) => {
+            if (!l.website_url) return '';
+            try {
+              return new URL(l.website_url).hostname.replace(/^www\./, '').toLowerCase();
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean)
+          .slice(0, 300);
+
         const res = await fetch('/api/discover-leads', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1006,7 +1040,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             sub_industry: data.sub_industry,
             industry_stack_id: resolvedStack,
             website_filter: data.website_filter,
-            target: Math.min(Math.max(1, data.target_quantity), 50),
+            target: Math.min(requestedTarget, 150),
+            excludeNames,
+            excludeDomains,
           }),
         });
         const json = await res.json().catch(() => ({}));
@@ -1018,24 +1054,28 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
 
       const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
-      setLeads((prev) => {
-        const realLeads = mapDiscoveredBusinessesToLeads(discoveredItems, newCampaign, prev, {
-          senderName: senderLabel,
-        });
-        const remainingTarget = Math.max(0, Math.min(data.target_quantity, 50) - realLeads.length);
-        const fallbackLeads =
-          remainingTarget > 0
-            ? buildUniqueLeadsForCampaign(
-                { ...newCampaign, target: remainingTarget, id: newId + 50000 },
-                [...realLeads, ...prev],
-                { senderName: senderLabel }
-              )
-            : [];
-        const cleanBatch = dedupeLeadList([...realLeads, ...fallbackLeads], prev);
-        return [...cleanBatch, ...prev];
+      const currentSnapshot = leadsRef.current;
+      const realLeads = mapDiscoveredBusinessesToLeads(discoveredItems, newCampaign, currentSnapshot, {
+        senderName: senderLabel,
       });
+      const remainingTarget = Math.max(0, requestedTarget - realLeads.length);
+      const fallbackLeads =
+        remainingTarget > 0
+          ? buildUniqueLeadsForCampaign(
+              { ...newCampaign, target: remainingTarget },
+              [...realLeads, ...currentSnapshot],
+              { senderName: senderLabel, seedOffset: 50000 }
+            )
+          : [];
+      const cleanBatch = dedupeLeadList([...realLeads, ...fallbackLeads], currentSnapshot);
 
-      return newCampaign;
+      setLeads((prev) => [...dedupeLeadList(cleanBatch, prev), ...prev]);
+
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === newId ? { ...c, progress: cleanBatch.length } : c))
+      );
+
+      return { ...newCampaign, progress: cleanBatch.length };
     },
     [currentUser]
   );

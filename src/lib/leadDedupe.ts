@@ -400,9 +400,9 @@ export function mapDiscoveredBusinessesToLeads(
 export function buildUniqueLeadsForCampaign(
   campaign: Campaign | CampaignLeadGenConfig,
   existingLeads: Lead[],
-  options?: { senderName?: string }
+  options?: { senderName?: string; seedOffset?: number }
 ): Lead[] {
-  const targetCount = Math.min(Math.max(1, campaign.target || 20), 200);
+  const targetCount = Math.min(Math.max(1, campaign.target || 20), 250);
   const seen = buildLeadFingerprintSet(existingLeads);
   const generated: Lead[] = [];
 
@@ -418,7 +418,7 @@ export function buildUniqueLeadsForCampaign(
   const baseIndustryLabel = (campaign.sub_industry || campaign.industry || 'Enterprise').split('&')[0].trim();
 
   // Offset combinations cleanly based on existing lead count + campaign id so repeated runs pick fresh names immediately
-  const seedOffset = (existingLeads.length * 7 + (campaign.id % 97)) >>> 0;
+  const seedOffset = ((existingLeads.length * 7 + (campaign.id % 97) + (options?.seedOffset || 0))) >>> 0;
   const maxAttempts = targetCount * 40 + 500;
 
   let attempt = 0;

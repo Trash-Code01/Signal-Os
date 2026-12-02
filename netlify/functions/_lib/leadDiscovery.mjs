@@ -6,26 +6,107 @@ const COUNTRY_CODES = {
 };
 
 const STACK_KEYWORDS = {
-  b2b_manufacturing: ['manufacturing', 'industrial equipment', 'engineering'],
-  manufacturing: ['manufacturing', 'industrial', 'machinery'],
-  clinics_healthcare: ['dental clinic', 'dentist', 'medical clinic'],
-  healthcare: ['dental', 'clinic', 'medical'],
-  restaurants_dining: ['restaurant', 'bistro', 'cafe'],
-  hospitality: ['restaurant', 'cafe', 'dining'],
-  hvac_contractors: ['hvac', 'air conditioning', 'plumbing'],
-  hvac: ['hvac', 'heating', 'plumbing'],
-  roofing_solar: ['roofing', 'solar', 'contractor'],
-  roofing: ['roofing', 'solar'],
-  d2c_etsy_ecommerce: ['boutique', 'clothing store', 'jewelry'],
-  ecommerce: ['boutique', 'store', 'shop'],
-  real_estate_developers: ['real estate', 'realtor', 'property'],
-  real_estate: ['real estate', 'property'],
-  wedding_banquets: ['banquet', 'wedding venue', 'event space'],
-  events: ['banquet', 'event venue'],
-  gyms_fitness: ['gym', 'fitness', 'yoga studio'],
-  fitness: ['gym', 'fitness'],
-  car_rental_fleet: ['car rental', 'auto rental', 'limousine'],
-  automotive: ['car rental', 'auto'],
+  b2b_manufacturing: [
+    'manufacturing',
+    'industrial equipment',
+    'engineering',
+    'machine shop',
+    'metal fabrication',
+    'factory',
+    'precision',
+  ],
+  manufacturing: [
+    'manufacturing',
+    'industrial',
+    'machinery',
+    'metal fabrication',
+    'engineering',
+    'factory',
+  ],
+  clinics_healthcare: [
+    'dental clinic',
+    'dentist',
+    'medical clinic',
+    'orthodontist',
+    'dermatology',
+    'chiropractor',
+    'physical therapy',
+    'optometrist',
+  ],
+  healthcare: ['dental', 'clinic', 'medical', 'dentist', 'doctor', 'chiropractor', 'optometry'],
+  restaurants_dining: [
+    'restaurant',
+    'bistro',
+    'cafe',
+    'grill',
+    'steakhouse',
+    'pizzeria',
+    'diner',
+    'bakery',
+  ],
+  hospitality: ['restaurant', 'cafe', 'dining', 'bistro', 'grill', 'pizzeria', 'bakery'],
+  hvac_contractors: [
+    'hvac',
+    'air conditioning',
+    'plumbing',
+    'heating',
+    'plumber',
+    'cooling',
+    'mechanical',
+  ],
+  hvac: ['hvac', 'heating', 'plumbing', 'air conditioning', 'plumber'],
+  roofing_solar: ['roofing', 'solar', 'contractor', 'roofer', 'exterior', 'construction', 'remodeling'],
+  roofing: ['roofing', 'solar', 'roofer', 'contractor'],
+  d2c_etsy_ecommerce: [
+    'boutique',
+    'clothing store',
+    'jewelry',
+    'furniture store',
+    'gift shop',
+    'fashion',
+    'home decor',
+  ],
+  ecommerce: ['boutique', 'store', 'shop', 'jewelry', 'fashion', 'furniture'],
+  real_estate_developers: [
+    'real estate',
+    'realtor',
+    'property',
+    'apartments',
+    'realty',
+    'mortgage',
+    'brokerage',
+  ],
+  real_estate: ['real estate', 'property', 'realtor', 'realty'],
+  wedding_banquets: [
+    'banquet',
+    'wedding venue',
+    'event space',
+    'hotel',
+    'catering',
+    'conference center',
+    'ballroom',
+  ],
+  events: ['banquet', 'event venue', 'catering', 'wedding'],
+  gyms_fitness: [
+    'gym',
+    'fitness',
+    'yoga studio',
+    'pilates',
+    'crossfit',
+    'health club',
+    'martial arts',
+  ],
+  fitness: ['gym', 'fitness', 'yoga', 'pilates', 'crossfit'],
+  car_rental_fleet: [
+    'car rental',
+    'auto rental',
+    'limousine',
+    'car dealer',
+    'auto repair',
+    'chauffeur',
+    'fleet',
+  ],
+  automotive: ['car rental', 'auto', 'limousine', 'car dealer', 'auto repair'],
 };
 
 const BROWSER_HEADERS = {
@@ -175,24 +256,41 @@ export async function discoverLiveBusinesses(params = {}) {
       : [String(params.city || 'Dallas').trim()];
   const industryKey = String(params.industry_stack_id || params.industry || 'clinics_healthcare');
   const subIndustry = String(params.sub_industry || '').trim();
-  const target = Math.min(Math.max(1, Number(params.target || 20)), 50);
+  const target = Math.min(Math.max(1, Number(params.target || 20)), 150);
   const websiteFilter = params.website_filter || 'all';
   const expectedCountryCode = COUNTRY_CODES[country] || '';
+
+  const excludeNames = new Set(
+    (Array.isArray(params.excludeNames) ? params.excludeNames : []).map((n) =>
+      String(n || '').trim().toLowerCase()
+    )
+  );
+  const excludeDomains = new Set(
+    (Array.isArray(params.excludeDomains) ? params.excludeDomains : []).map((d) =>
+      String(d || '').trim().toLowerCase()
+    )
+  );
 
   const kwList =
     STACK_KEYWORDS[industryKey] ||
     (subIndustry ? [subIndustry.split('&')[0].trim()] : [industryKey.replace(/_/g, ' ')]);
 
-  const primaryCity = cities[0] || 'Dallas';
-  const queries = kwList.slice(0, 3).map((kw) => `${kw} ${primaryCity}`);
+  const targetCities = cities.slice(0, 3);
+  const queries = [];
+  for (const city of targetCities) {
+    for (const kw of kwList.slice(0, 8)) {
+      queries.push(`${kw} ${city}`);
+    }
+  }
+  const cappedQueries = queries.slice(0, 10);
 
-  // 1. Fetch real businesses across queries in parallel from Photon (OpenStreetMap)
+  // 1. Fetch real businesses across expanded queries in parallel from Photon (OpenStreetMap)
   const photonFeatures = [];
   const seenOsm = new Set();
 
   const photonResults = await Promise.allSettled(
-    queries.map(async (q) => {
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=15`;
+    cappedQueries.map(async (q) => {
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=35`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
         signal: AbortSignal.timeout(3500),
@@ -211,6 +309,7 @@ export async function discoverLiveBusinesses(params = {}) {
       if (expectedCountryCode && p.countrycode && p.countrycode.toUpperCase() !== expectedCountryCode) {
         continue;
       }
+      if (excludeNames.has(String(p.name).trim().toLowerCase())) continue;
       const key = `${p.osm_type}${p.osm_id}`;
       if (!seenOsm.has(key)) {
         seenOsm.add(key);
@@ -223,90 +322,113 @@ export async function discoverLiveBusinesses(params = {}) {
     return { success: true, leads: [], source: 'osm_photon', discoveredCount: 0 };
   }
 
-  // 2. Batch lookup OSM tags (website, phone, email, social tags, full address) via Nominatim
-  const osmIds = photonFeatures
-    .slice(0, 40)
-    .map((f) => `${f.properties.osm_type}${f.properties.osm_id}`)
-    .join(',');
-
-  let nomItems = [];
-  try {
-    const nomRes = await fetch(
-      `https://nominatim.openstreetmap.org/lookup?osm_ids=${osmIds}&format=json&extratags=1&addressdetails=1`,
-      {
-        headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
-        signal: AbortSignal.timeout(4000),
-      }
+  // 2. Batch lookup OSM tags (website, phone, email, social tags, full address) via parallel Nominatim chunks of 50
+  const maxLookup = Math.min(photonFeatures.length, 150);
+  const chunks = [];
+  for (let i = 0; i < maxLookup; i += 50) {
+    chunks.push(
+      photonFeatures
+        .slice(i, i + 50)
+        .map((f) => `${f.properties.osm_type}${f.properties.osm_id}`)
+        .join(',')
     );
-    if (nomRes.ok) {
-      nomItems = await nomRes.json();
-    }
-  } catch {
-    nomItems = [];
   }
+
+  const nomBatchResults = await Promise.allSettled(
+    chunks.map(async (osmIds) => {
+      const nomRes = await fetch(
+        `https://nominatim.openstreetmap.org/lookup?osm_ids=${osmIds}&format=json&extratags=1&addressdetails=1`,
+        {
+          headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (!nomRes.ok) return [];
+      return nomRes.json();
+    })
+  );
 
   const nomByKey = new Map();
-  for (const item of Array.isArray(nomItems) ? nomItems : []) {
-    const typePrefix =
-      item.osm_type === 'node' ? 'N' : item.osm_type === 'way' ? 'W' : item.osm_type === 'relation' ? 'R' : '';
-    if (typePrefix && item.osm_id) {
-      nomByKey.set(`${typePrefix}${item.osm_id}`, item);
+  for (const res of nomBatchResults) {
+    if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue;
+    for (const item of res.value) {
+      const typePrefix =
+        item.osm_type === 'node' ? 'N' : item.osm_type === 'way' ? 'W' : item.osm_type === 'relation' ? 'R' : '';
+      if (typePrefix && item.osm_id) {
+        nomByKey.set(`${typePrefix}${item.osm_id}`, item);
+      }
     }
   }
 
+  const primaryCity = targetCities[0] || 'Dallas';
+
   // Merge Photon + Nominatim records
-  const mergedCandidates = photonFeatures.slice(0, 30).map((f) => {
-    const p = f.properties;
-    const key = `${p.osm_type}${p.osm_id}`;
-    const nom = nomByKey.get(key);
-    const tags = nom?.extratags || {};
-    const addr = nom?.address || {};
-    const coords = Array.isArray(f.geometry?.coordinates) ? f.geometry.coordinates : null;
+  const mergedCandidates = photonFeatures
+    .slice(0, maxLookup)
+    .map((f) => {
+      const p = f.properties;
+      const key = `${p.osm_type}${p.osm_id}`;
+      const nom = nomByKey.get(key);
+      const tags = nom?.extratags || {};
+      const addr = nom?.address || {};
+      const coords = Array.isArray(f.geometry?.coordinates) ? f.geometry.coordinates : null;
 
-    const rawWeb = tags.website || tags['contact:website'] || tags.url || null;
-    const rawPhone = tags.phone || tags['contact:phone'] || tags['contact:mobile'] || '';
-    const rawEmail = tags.email || tags['contact:email'] || '';
-    const cityVal =
-      p.city || addr.city || addr.town || addr.suburb || addr.county || primaryCity;
-    const streetParts = [
-      p.housenumber || addr.house_number,
-      p.street || addr.road,
-      p.locality || addr.neighbourhood,
-    ].filter(Boolean);
-    const addressStr =
-      streetParts.length > 0
-        ? `${streetParts.join(' ')}, ${cityVal}`
-        : `${cityVal}, ${country}`;
+      const rawWeb = tags.website || tags['contact:website'] || tags.url || null;
+      const normalizedWeb = normalizeHttpUrl(rawWeb);
+      const rawPhone = tags.phone || tags['contact:phone'] || tags['contact:mobile'] || '';
+      const rawEmail = tags.email || tags['contact:email'] || '';
+      const cityVal =
+        p.city || addr.city || addr.town || addr.suburb || addr.county || primaryCity;
+      const streetParts = [
+        p.housenumber || addr.house_number,
+        p.street || addr.road,
+        p.locality || addr.neighbourhood,
+      ].filter(Boolean);
+      const addressStr =
+        streetParts.length > 0
+          ? `${streetParts.join(' ')}, ${cityVal}`
+          : `${cityVal}, ${country}`;
 
-    const osmSocials = {
-      instagram: normalizeHttpUrl(tags['contact:instagram'] || tags.instagram),
-      facebook: normalizeHttpUrl(tags['contact:facebook'] || tags.facebook),
-      linkedin: normalizeHttpUrl(tags['contact:linkedin'] || tags.linkedin),
-      twitter: normalizeHttpUrl(tags['contact:twitter'] || tags.twitter),
-    };
+      const osmSocials = {
+        instagram: normalizeHttpUrl(tags['contact:instagram'] || tags.instagram),
+        facebook: normalizeHttpUrl(tags['contact:facebook'] || tags.facebook),
+        linkedin: normalizeHttpUrl(tags['contact:linkedin'] || tags.linkedin),
+        twitter: normalizeHttpUrl(tags['contact:twitter'] || tags.twitter),
+      };
 
-    return {
-      osmKey: key,
-      name: String(nom?.name || p.name).trim(),
-      city: cityVal,
-      state: p.state || addr.state || '',
-      address: addressStr,
-      lat: coords ? coords[1] : nom?.lat ? Number(nom.lat) : null,
-      lon: coords ? coords[0] : nom?.lon ? Number(nom.lon) : null,
-      rawWebsite: normalizeHttpUrl(rawWeb),
-      phone: rawPhone,
-      email: rawEmail ? String(rawEmail).trim().toLowerCase() : '',
-      osmSocials,
-    };
-  });
+      return {
+        osmKey: key,
+        name: String(nom?.name || p.name).trim(),
+        city: cityVal,
+        state: p.state || addr.state || '',
+        address: addressStr,
+        lat: coords ? coords[1] : nom?.lat ? Number(nom.lat) : null,
+        lon: coords ? coords[0] : nom?.lon ? Number(nom.lon) : null,
+        rawWebsite: normalizedWeb,
+        phone: rawPhone,
+        email: rawEmail ? String(rawEmail).trim().toLowerCase() : '',
+        osmSocials,
+      };
+    })
+    .filter((c) => {
+      if (excludeNames.has(c.name.toLowerCase())) return false;
+      if (c.rawWebsite) {
+        try {
+          const host = new URL(c.rawWebsite).hostname.replace(/^www\./, '').toLowerCase();
+          if (excludeDomains.has(host)) return false;
+        } catch {}
+      }
+      return true;
+    });
 
-  // 3. Verify websites & crawl live HTML for social links + emails in parallel (fast 2.8s cap)
-  const withWebsiteCandidates = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).slice(0, 18);
+  // 3. Verify websites & crawl live HTML for social links + emails in parallel
+  const verifyCap = Math.min(Math.max(target + 15, 25), 75);
+  const withWebsiteCandidates = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).slice(0, verifyCap);
   const siteChecks = new Map();
 
   await Promise.allSettled(
     withWebsiteCandidates.map(async (c) => {
-      const check = await verifyAndCrawlWebsite(c.rawWebsite, 3400);
+      const check = await verifyAndCrawlWebsite(c.rawWebsite, 2600);
       siteChecks.set(c.osmKey, check);
     })
   );
