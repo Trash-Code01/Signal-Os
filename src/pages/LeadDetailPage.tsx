@@ -34,6 +34,7 @@ import {
   Send,
   Key,
   AlertTriangle,
+  RotateCw,
 } from 'lucide-react';
 
 export default function LeadDetailPage() {
@@ -43,6 +44,7 @@ export default function LeadDetailPage() {
     leads,
     approveStagingLead,
     rejectStagingLead,
+    generateLeadEmail,
     sendSingleLeadOutreach,
     toggleLeadEmailSelection,
     geminiApiStatus,
@@ -53,6 +55,8 @@ export default function LeadDetailPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isVerifyingLink, setIsVerifyingLink] = useState(false);
+  const [isGeneratingEmail, setIsGeneratingEmail] = useState(false);
+  const [selectedPageIdx, setSelectedPageIdx] = useState(0);
   const verifiedAttemptRef = useRef<Set<number>>(new Set());
 
   const leadId = Number(id);
@@ -92,6 +96,42 @@ export default function LeadDetailPage() {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleGenerateEmailNow = async () => {
+    setIsGeneratingEmail(true);
+    try {
+      const res = await generateLeadEmail(lead.id, {
+        forceCrawl: !(lead.captured_pages && lead.captured_pages.length > 0),
+      });
+      if (res) {
+        setToastMsg(
+          `Personalized email generated via ${res.model_name} (${res.screenshots_analyzed || 0} screenshots, ${
+            res.captured_pages?.length || 0
+          } pages)!`
+        );
+      } else {
+        setToastMsg('Email generation failed.');
+      }
+    } finally {
+      setIsGeneratingEmail(false);
+      setTimeout(() => setToastMsg(null), 4000);
+    }
+  };
+
+  const handleScanWebsite = async () => {
+    setIsVerifyingLink(true);
+    try {
+      const res = await verifyLeadLinks(lead.id);
+      setToastMsg(
+        res.reachable
+          ? `Verified ${res.finalUrl || lead.website_url} & captured main pages!`
+          : res.error || 'No website found online.'
+      );
+    } finally {
+      setIsVerifyingLink(false);
+      setTimeout(() => setToastMsg(null), 3500);
+    }
   };
 
   const handleApprove = () => {
@@ -198,87 +238,116 @@ export default function LeadDetailPage() {
 
       {/* Main Grid: UI/UX Screenshot Audit & Diagnostic Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Side: Side-by-Side Desktop & Mobile Viewports (7 Columns) */}
+        {/* Left Side: Side-by-Side Desktop & Mobile Full-Page Viewports (7 Columns) */}
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                Website Audit & Viewport Analysis
+                Website Audit &amp; 4-Page Full Screenshot Capture
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Side-by-side desktop and mobile render with pinpointed conversion and speed bottlenecks.
+                Full-page desktop and mobile captures across main website pages used to generate personalized outreach.
               </p>
             </div>
-            <span className="text-xs font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded font-semibold">
-              DNS MX Valid
-            </span>
+            <button
+              type="button"
+              onClick={handleScanWebsite}
+              disabled={isVerifyingLink}
+              className="px-2.5 py-1 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCw className={`w-3 h-3 ${isVerifyingLink ? 'animate-spin' : ''}`} />
+              <span>{isVerifyingLink ? 'Scanning...' : lead.website_url ? 'Capture 4 Pages' : 'Check Online for Website'}</span>
+            </button>
           </div>
 
-          {/* Viewports Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Desktop Frame */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-slate-600">
-                <span className="flex items-center gap-1 font-medium">
-                  <Monitor className="w-3.5 h-3.5" /> Desktop (1440px)
-                </span>
-                <span className="text-[11px] font-mono text-emerald-700 font-semibold">
-                  Speed 82/100
-                </span>
-              </div>
+          {lead.captured_pages && lead.captured_pages.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {lead.captured_pages.map((pg, idx) => (
+                <button
+                  key={pg.url}
+                  type="button"
+                  onClick={() => setSelectedPageIdx(idx)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold border transition cursor-pointer ${
+                    selectedPageIdx === idx
+                      ? 'bg-blue-600 border-blue-600 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                  }`}
+                  title={pg.url}
+                >
+                  {idx + 1}. {pg.label}
+                </button>
+              ))}
+            </div>
+          )}
 
-              <div className="aspect-[4/3] bg-slate-100 rounded-lg border border-slate-200 overflow-hidden relative group">
-                <WebsiteScreenshot lead={lead} viewport="desktop" />
-                <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow-sm z-20 pointer-events-none">
-                  Pin 1: Slow LCP 3.4s
+          {(() => {
+            const pages = lead.captured_pages || [];
+            const currentPage = pages[selectedPageIdx] || pages[0];
+            const targetPageUrl = currentPage?.url || lead.website_url;
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Desktop Frame */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span className="flex items-center gap-1 font-medium">
+                      <Monitor className="w-3.5 h-3.5" /> Desktop Full-Page ({currentPage?.label || 'Homepage'})
+                    </span>
+                    <span className="text-[11px] font-mono text-emerald-700 font-semibold">
+                      {lead.site_audit?.cms_platform || '1440px'}
+                    </span>
+                  </div>
+
+                  <div className="aspect-[4/5] bg-slate-100 rounded-lg border border-slate-200 overflow-hidden relative group">
+                    <WebsiteScreenshot
+                      lead={lead}
+                      targetUrl={targetPageUrl}
+                      viewport="desktop"
+                      fullPage={true}
+                    />
+                  </div>
+                </div>
+
+                {/* Mobile Frame */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-slate-600">
+                    <span className="flex items-center gap-1 font-medium">
+                      <Smartphone className="w-3.5 h-3.5" /> Mobile Full-Page ({currentPage?.label || 'Homepage'})
+                    </span>
+                    <span className="text-[11px] font-mono text-red-600 font-semibold">
+                      {lead.site_audit?.has_pdf_menus ? 'PDF Menu Heavy' : '390px'}
+                    </span>
+                  </div>
+
+                  <div className="aspect-[4/5] bg-slate-100 rounded-lg border border-slate-200 overflow-hidden relative group">
+                    <WebsiteScreenshot
+                      lead={lead}
+                      targetUrl={targetPageUrl}
+                      viewport="mobile"
+                      fullPage={true}
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
-
-            {/* Mobile Frame */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-slate-600">
-                <span className="flex items-center gap-1 font-medium">
-                  <Smartphone className="w-3.5 h-3.5" /> Mobile (390px)
-                </span>
-                <span className="text-[11px] font-mono text-red-600 font-semibold">
-                  Speed 48/100
-                </span>
-              </div>
-
-              <div className="aspect-[4/3] bg-slate-100 rounded-lg border border-slate-200 overflow-hidden relative group">
-                <WebsiteScreenshot lead={lead} viewport="mobile" />
-                <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-mono px-1.5 py-0.5 rounded shadow-sm z-20 pointer-events-none">
-                  Pin 2: CLS 0.28 Layout Shift
-                </div>
-              </div>
-            </div>
-          </div>
+            );
+          })()}
 
           {/* Audit Diagnostic Observations */}
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <span className="text-xs font-semibold text-slate-900 block">
-              Identified Improvement Opportunities for Outreach Hook:
+              Observed Website Signals &amp; Audit Gaps:
             </span>
             <ul className="text-xs text-slate-600 space-y-1.5">
-              <li className="flex items-start gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-red-500 mt-1.5 shrink-0" />
-                <span>
-                  <strong>Mobile Conversion Lag:</strong> Hero section call-to-action is buried below the fold on mobile devices.
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-red-500 mt-1.5 shrink-0" />
-                <span>
-                  <strong>Performance Gap:</strong> Uncompressed visual assets cause a 3.4-second first contentful paint.
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="h-1.5 w-1.5 rounded-full bg-blue-500 mt-1.5 shrink-0" />
-                <span>
-                  <strong>Devacia Solution:</strong> Pre-built {stack.name} interactive prototype elevates speed to 98/100 with structured booking flow.
-                </span>
-              </li>
+              {(lead.site_audit?.key_observations && lead.site_audit.key_observations.length > 0
+                ? lead.site_audit.key_observations
+                : lead.dossier?.digital_gaps || [
+                    'No website feature observations cached yet — click Capture 4 Pages or Generate Email.',
+                  ]
+              ).map((obs, idx) => (
+                <li key={idx} className="flex items-start gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-red-500 mt-1.5 shrink-0" />
+                  <span>{obs}</span>
+                </li>
+              ))}
             </ul>
           </div>
         </div>
@@ -351,11 +420,11 @@ export default function LeadDetailPage() {
 
           {/* Outreach Pitch Copy */}
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
               <h3 className="text-xs font-semibold text-slate-900">
-                Pre-Generated Outreach Pitch
+                Personalized Outreach Email
               </h3>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsApiKeyModalOpen(true)}
@@ -371,19 +440,30 @@ export default function LeadDetailPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsModalOpen(true)}
-                  className="text-xs text-amber-600 hover:text-amber-700 flex items-center gap-1 font-semibold cursor-pointer"
+                  onClick={handleGenerateEmailNow}
+                  disabled={isGeneratingEmail}
+                  className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-md text-xs flex items-center gap-1 font-semibold cursor-pointer shadow-xs"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>AI Edit & Regenerate</span>
+                  <RotateCw className={`w-3 h-3 ${isGeneratingEmail ? 'animate-spin' : ''}`} />
+                  <span>{isGeneratingEmail ? 'Analyzing Screenshots...' : lead.email_body ? 'Regenerate Email' : 'Generate Email'}</span>
                 </button>
                 <button
-                  onClick={() => handleCopy(lead.email_body || '', 'pitch')}
-                  className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 font-medium cursor-pointer"
+                  type="button"
+                  onClick={() => setIsModalOpen(true)}
+                  className="text-xs text-slate-600 hover:text-slate-900 flex items-center gap-1 font-semibold cursor-pointer"
                 >
-                  {copiedId === 'pitch' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                  <span>Copy</span>
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Customize</span>
                 </button>
+                {lead.email_body && (
+                  <button
+                    onClick={() => handleCopy(lead.email_body || '', 'pitch')}
+                    className="text-xs text-blue-600 hover:text-blue-700 flex items-center gap-1 font-medium cursor-pointer"
+                  >
+                    {copiedId === 'pitch' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    <span>Copy</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -392,7 +472,7 @@ export default function LeadDetailPage() {
               <div className="p-3 bg-amber-50 border border-amber-300 rounded-lg flex items-center justify-between text-xs text-amber-950">
                 <div className="flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>Gemini free tier quota exhausted. Swap API key to generate more personal emails.</span>
+                  <span>Gemini quota exhausted — using website-audit template until key refreshed.</span>
                 </div>
                 <button
                   type="button"
@@ -404,20 +484,39 @@ export default function LeadDetailPage() {
               </div>
             )}
 
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-slate-500">Subject:</span>
-              <div className="p-2 bg-slate-50 rounded border border-slate-200 text-xs text-slate-900 font-mono">
-                {lead.email_subject || `Quick observation regarding ${lead.name}'s mobile layout`}
-              </div>
-            </div>
+            {lead.email_body ? (
+              <>
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-medium text-slate-500">Subject:</span>
+                  <div className="p-2 bg-slate-50 rounded border border-slate-200 text-xs text-slate-900 font-mono">
+                    {lead.email_subject || `Ideas for ${lead.name}'s website`}
+                  </div>
+                </div>
 
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-medium text-slate-500">Message Body:</span>
-              <div className="p-2.5 bg-slate-50 rounded border border-slate-200 text-xs text-slate-700 leading-relaxed font-sans max-h-48 overflow-y-auto whitespace-pre-wrap">
-                {lead.email_body ||
-                  `Hi ${summary.contactName},\n\nI was reviewing ${lead.name}'s website and noticed a layout shift on mobile causing a 3.4s delay.\n\nWe engineered a prototype that solves this for ${stack.name} firms. Would you be open to seeing a 2-minute walkthrough?`}
+                <div className="space-y-1.5">
+                  <span className="text-[11px] font-medium text-slate-500">Message Body:</span>
+                  <div className="p-2.5 bg-slate-50 rounded border border-slate-200 text-xs text-slate-700 leading-relaxed font-sans max-h-60 overflow-y-auto whitespace-pre-wrap">
+                    {lead.email_body}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="p-4 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/60 text-center space-y-2">
+                <p className="text-xs font-semibold text-slate-800">No Email Generated Yet</p>
+                <p className="text-[11px] text-slate-600">
+                  Emails are only generated on demand after analyzing captured screenshots and main website pages.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleGenerateEmailNow}
+                  disabled={isGeneratingEmail}
+                  className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>{isGeneratingEmail ? 'Analyzing 4 Pages & Screenshots...' : 'Generate Personalized Email'}</span>
+                </button>
               </div>
-            </div>
+            )}
 
             {/* Channel Execution Notice & Action */}
             <div className="pt-2 border-t border-slate-100 space-y-2.5">
@@ -429,7 +528,7 @@ export default function LeadDetailPage() {
                   </div>
                   <a
                     href={`https://web.whatsapp.com/send?phone=${summary.phoneRaw}&text=${encodeURIComponent(
-                      lead.whatsapp_body || 'Hi, interested in discussing our web prototype for ' + lead.name
+                      lead.whatsapp_body || 'Hi, interested in discussing a web upgrade for ' + lead.name
                     )}`}
                     target="_blank"
                     rel="noreferrer"
@@ -442,22 +541,31 @@ export default function LeadDetailPage() {
                 <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2 text-xs text-slate-600">
                   <Info className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>
-                    <strong>International Lead ({lead.country}):</strong> Dispatches strictly via Hostinger SMTP email. WhatsApp is locked off for international deliverability.
+                    <strong>International Lead ({lead.country}):</strong> Dispatches strictly via Hostinger SMTP email.
                   </span>
                 </div>
               )}
 
               <button
                 type="button"
+                disabled={!lead.email_body?.trim()}
                 onClick={() => {
-                  sendSingleLeadOutreach(lead.id, getSelectedEmails(lead));
-                  setToastMsg(`Dispatched outreach to ${getSelectedEmails(lead).length} emails!`);
+                  const ok = sendSingleLeadOutreach(lead.id, getSelectedEmails(lead));
+                  setToastMsg(
+                    ok
+                      ? `Dispatched outreach to ${getSelectedEmails(lead).length} emails!`
+                      : 'Click Generate Email first before sending.'
+                  );
                   setTimeout(() => setToastMsg(null), 3000);
                 }}
-                className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
+                className="w-full py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition shadow-xs cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>Send Outreach Now to {getSelectedEmails(lead).length} Selected Email{getSelectedEmails(lead).length === 1 ? '' : 's'}</span>
+                <span>
+                  {lead.email_body?.trim()
+                    ? `Send Outreach Now to ${getSelectedEmails(lead).length} Selected Email${getSelectedEmails(lead).length === 1 ? '' : 's'}`
+                    : 'Generate Email First to Enable Send'}
+                </span>
               </button>
             </div>
           </div>

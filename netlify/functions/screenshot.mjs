@@ -3,6 +3,7 @@ import { captureWebsiteScreenshot } from './_lib/screenshot.mjs';
 export const handler = async (event) => {
   const url = event?.queryStringParameters?.url || '';
   const viewport = event?.queryStringParameters?.viewport === 'mobile' ? 'mobile' : 'desktop';
+  const fullPage = event?.queryStringParameters?.fullPage === '1' || event?.queryStringParameters?.fullPage === 'true';
 
   if (!url) {
     return {
@@ -12,7 +13,7 @@ export const handler = async (event) => {
     };
   }
 
-  const result = await captureWebsiteScreenshot(url, viewport);
+  const result = await captureWebsiteScreenshot(url, viewport, { fullPage });
   if (!result.ok || !result.buffer) {
     return {
       statusCode: 502,

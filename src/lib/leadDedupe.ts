@@ -191,6 +191,9 @@ export interface DiscoveredBusinessInput {
   emails?: string[];
   social_profiles?: Array<{ platform: string; url: string }>;
   maps_url?: string;
+  captured_pages?: any[];
+  site_audit?: any;
+  crawled_pages_count?: number;
 }
 
 /**
@@ -276,7 +279,7 @@ export function mapDiscoveredBusinessesToLeads(
       crawled_emails: emailPool,
       selected_emails: emailPool.slice(0, 2),
       all_phones: [phone],
-      crawled_pages_count: hasLiveSite ? 1 : 0,
+      crawled_pages_count: item.captured_pages?.length || item.crawled_pages_count || (hasLiveSite ? 1 : 0),
       screenshot_analyzed: hasLiveSite,
       website_url: hasLiveSite ? item.website_url : null,
       website_status: hasLiveSite ? 'has_website' : 'no_website',
@@ -289,13 +292,14 @@ export function mapDiscoveredBusinessesToLeads(
       campaign_id: campaign.id,
       campaign_name: campaign.name,
       primary_problem: hasLiveSite
-        ? 'Missing interactive quote estimator and streamlined mobile conversion flow.'
+        ? item.site_audit?.key_observations?.[0] ||
+          'Static UI/UX layout and mobile conversion friction across key pages.'
         : 'No verified website on file; relies on maps/local directory visibility.',
       recommended_offer: hasLiveSite
-        ? 'High-Converting Website Upgrade + Automated Lead Funnel'
+        ? 'Modern Responsive Website Upgrade + Interactive Lead & Booking Flow'
         : 'Turnkey Digital Storefront & Online Booking Portal',
       outreach_angle: hasLiveSite
-        ? `Audited ${cleanName}'s live site (${domainHost}) for mobile conversion and speed opportunities.`
+        ? `Captured ${item.captured_pages?.length || 1} page(s) of ${cleanName}'s live site (${domainHost}) for visual & conversion audit.`
         : `${cleanName} appears in ${cityName} maps without a dedicated conversion-ready web funnel.`,
       created_at: nowStr,
       deleted_at: null,
@@ -325,25 +329,29 @@ export function mapDiscoveredBusinessesToLeads(
           conversion: hasLiveSite ? 45 + ((index * 4) % 20) : 0,
         },
         digital_gaps: hasLiveSite
-          ? [
-              'Opportunity to capture instant quote / appointment requests above the fold',
-              'Mobile conversion path and load speed can be streamlined',
-            ]
+          ? item.site_audit?.key_observations?.length > 0
+            ? item.site_audit.key_observations
+            : [
+                'Opportunity to replace static content with interactive mobile conversion flows',
+                'Mobile conversion path and booking experience can be streamlined',
+              ]
           : [
-              'No live company website discovered on OpenStreetMap',
-              'Missing direct online appointment / quote intake funnel',
+              'No live company website discovered on OpenStreetMap or web search',
+              'Missing direct online appointment / booking intake funnel',
             ],
         why_contact: `Verified live business in ${cityName}, ${campaign.country}.`,
-        outreach_angle: 'Offer a conversion-focused interactive prototype walkthrough.',
-        evidence_summary: `Discovered live via OpenStreetMap & verified website crawl for ${campaign.name}.`,
+        outreach_angle: 'Click Generate Email to analyze captured screenshots & 4-page site audit.',
+        evidence_summary: hasLiveSite
+          ? `Discovered live via OpenStreetMap & crawled ${item.captured_pages?.length || 1} main page(s) for ${campaign.name}.`
+          : `Discovered live via OpenStreetMap & web search for ${campaign.name}.`,
       },
       activities: [
         {
           id: `act-${leadId}-live`,
           type: 'note',
-          title: 'Live Business Discovered & Verified',
+          title: hasLiveSite ? 'Live Multi-Page Capture Complete' : 'Live Business Discovered',
           body: hasLiveSite
-            ? `Verified live website (${item.website_url}) and ${verifiedSocials.length} working social/map links.`
+            ? `Verified ${item.website_url}, captured ${item.captured_pages?.length || 1} page(s) for full-page screenshots, and verified ${verifiedSocials.length} social/map links.`
             : `Discovered in ${cityName} via OpenStreetMap without an active website.`,
           created_at: nowStr,
         },
@@ -353,7 +361,7 @@ export function mapDiscoveredBusinessesToLeads(
       staging_status: 'staging',
       verification_score: score,
       verification_badges: hasLiveSite
-        ? ['Live HTTP Website Verified', 'OpenStreetMap Listed']
+        ? ['Live HTTP Website Verified', `${item.captured_pages?.length || 1} Pages Captured`]
         : ['OpenStreetMap Listed', 'No Website Opportunity'],
       desktop_screenshot_url: hasLiveSite
         ? getLiveScreenshotCandidates(item.website_url, 'desktop')[0]
@@ -361,20 +369,17 @@ export function mapDiscoveredBusinessesToLeads(
       mobile_screenshot_url: hasLiveSite
         ? getLiveScreenshotCandidates(item.website_url, 'mobile')[0]
         : undefined,
+      captured_pages: item.captured_pages || [],
+      site_audit: item.site_audit || null,
+      email_generated_at: null,
       detected_ui_ux_gap: hasLiveSite
-        ? 'Homepage lacks an interactive quote/booking flow tuned for mobile visitors.'
+        ? item.site_audit?.key_observations?.[0] ||
+          'Homepage relies on static content without an interactive booking/inquiry flow.'
         : 'No dedicated owned website found.',
       ticket_estimate: campaign.country === 'India' ? '₹1.5–₹2.8 Lakh' : '$2,500–$4,500 USD',
-      email_subject: hasLiveSite
-        ? `quick observation on ${cleanName}'s website (${cityName})`
-        : `online booking & website idea for ${cleanName} (${cityName})`,
-      email_body: hasLiveSite
-        ? `Hi ${cleanName} team,\n\nI was reviewing ${cleanName}'s website (${item.website_url}) and noticed a few conversion improvements for mobile visitors in ${cityName}.\n\nAt Devacia, we engineer fast, conversion-focused web funnels with 100% code ownership.\n\nWould a quick 2-minute prototype walkthrough be useful?\n\nBest regards,\n${senderLabel} | Devacia (devacia.com)`
-        : `Hi ${cleanName} team,\n\nI came across ${cleanName} in ${cityName} and noticed you don't currently have a dedicated conversion website listed.\n\nDevacia builds turnkey, mobile-ready websites and online booking portals in under 14 days.\n\nWould you be open to reviewing a quick prototype?\n\nBest regards,\n${senderLabel} | Devacia (devacia.com)`,
-      whatsapp_body:
-        campaign.country === 'India'
-          ? `Hi ${cleanName} — ${senderLabel} from Devacia (devacia.com). Reached out regarding a quick mobile conversion & booking upgrade for your ${cityName} team.`
-          : null,
+      email_subject: '',
+      email_body: '',
+      whatsapp_body: null,
       ui_ux_pins: [
         { id: `pin-${leadId}-1`, num: 1, device: 'desktop', xPct: 40, yPct: 45, title: 'Hero Conversion CTA', note: 'Streamline instant booking / quote CTA' },
         { id: `pin-${leadId}-2`, num: 2, device: 'mobile', xPct: 50, yPct: 80, title: 'Mobile Sticky Action', note: 'Improve mobile tap-to-inquire flow' },
@@ -587,20 +592,16 @@ export function buildUniqueLeadsForCampaign(
       verification_badges: ['Website mailto: Verified', 'Free DNS MX Active', 'Directory Corroborated'],
       desktop_screenshot_url: undefined,
       mobile_screenshot_url: undefined,
+      captured_pages: [],
+      site_audit: null,
+      email_generated_at: null,
       detected_ui_ux_gap: hasSite
         ? 'Homepage lacks a structured instant quote calculator and real-time slot booking widget.'
         : 'Zero digital storefront presence. All prospective customers default to web-enabled competitors.',
       ticket_estimate: campaign.country === 'India' ? '₹1.5–₹2.8 Lakh' : '$2,500–$4,500 USD',
-      email_subject: hasSite
-        ? `quick observation on ${prefix} ${descriptor}'s mobile layout (${cityName})`
-        : `establishing ${prefix} ${descriptor}'s online presence in ${cityName}`,
-      email_body: hasSite
-        ? `Hi ${fullName},\n\nI was reviewing ${companyName} in ${cityName} and noticed your website has no instant quote calculator or direct booking funnel on mobile viewports.\n\nAt Devacia, we engineer high-converting B2B web engines and quotation carts with 100% code ownership.\n\nWould a 2-minute prototype walkthrough tailored to your team be useful?\n\nBest regards,\n${senderLabel} | Devacia (devacia.com)`
-        : `Hi ${fullName},\n\nI came across ${companyName} in ${cityName}. You clearly run a solid operation, but I noticed you currently do not have a dedicated company website or online quotation portal.\n\nWithout an owned digital storefront, prospective high-value clients searching in ${cityName} default to competitors.\n\nDevacia engineers turnkey, lightning-fast digital storefronts with 100% code ownership in under 14 days.\n\nWould you be open to seeing a custom prototype design we prepared for ${companyName}?\n\nBest regards,\n${senderLabel} | Devacia (devacia.com)`,
-      whatsapp_body:
-        campaign.country === 'India'
-          ? `Hi ${fullName} — ${senderLabel} from Devacia (devacia.com). Noticed ${companyName} in ${cityName} doesn't have an instant booking & RFQ funnel yet. May I share a quick 1-page visual prototype?`
-          : null,
+      email_subject: '',
+      email_body: '',
+      whatsapp_body: null,
       ui_ux_pins: [
         { id: `pin-${leadId}-1`, num: 1, device: 'desktop', xPct: 40, yPct: 45, title: 'No Hero CTA', note: 'Missing instant quote calculator' },
         { id: `pin-${leadId}-2`, num: 2, device: 'desktop', xPct: 75, yPct: 60, title: 'Static Spec', note: 'No line-item quotation cart' },

@@ -59,6 +59,7 @@ export default function OutreachPage() {
     campaigns,
     createCampaign,
     dispatchLogs,
+    generateLeadEmail,
     sendCampaignOutreach,
     sendSingleLeadOutreach,
     sendSingleWhatsAppOutreach,
@@ -103,6 +104,9 @@ export default function OutreachPage() {
   // UI Toast and Launch Status
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isBatchSending, setIsBatchSending] = useState(false);
+  const [generatingLeadId, setGeneratingLeadId] = useState<number | null>(null);
+  const [isBatchGenerating, setIsBatchGenerating] = useState(false);
+  const [batchGenProgress, setBatchGenProgress] = useState<{ done: number; total: number } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -154,6 +158,10 @@ export default function OutreachPage() {
 
   // 1-Click Unified Outreach: Sends Email via Hostinger SMTP + launches WhatsApp simultaneously
   const handleCombinedOutreach = (lead: Lead) => {
+    if (!lead.email_body?.trim()) {
+      showToast(`Generate the personalized email for ${lead.name} first!`);
+      return;
+    }
     const selected = getSelectedEmails(lead);
     // 1. Dispatch cold email via Hostinger SMTP
     sendSingleLeadOutreach(lead.id, selected);
@@ -162,6 +170,52 @@ export default function OutreachPage() {
     handleSendWhatsApp(lead);
 
     showToast(`⚡ 1-Click Sent! Dispatched Email to ${selected.length} address(es) & launched WhatsApp for ${lead.name}!`);
+  };
+
+  const handleGenerateSingleEmail = async (lead: Lead) => {
+    setGeneratingLeadId(lead.id);
+    try {
+      const pitch = await generateLeadEmail(lead.id, {
+        forceCrawl: !(lead.captured_pages && lead.captured_pages.length > 0),
+      });
+      if (pitch) {
+        showToast(
+          `Generated email for ${lead.name} via ${pitch.model_name} (${pitch.screenshots_analyzed || 0} screenshots, ${
+            pitch.captured_pages?.length || 0
+          } pages)!`
+        );
+      } else {
+        showToast(`Could not generate email for ${lead.name}`);
+      }
+    } finally {
+      setGeneratingLeadId(null);
+    }
+  };
+
+  const handleBatchGenerateEmails = async () => {
+    const pending = campaignLeads.filter((l) => !l.email_body || !l.email_body.trim());
+    if (pending.length === 0) {
+      showToast('All leads in this campaign already have generated emails!');
+      return;
+    }
+    setIsBatchGenerating(true);
+    setBatchGenProgress({ done: 0, total: pending.length });
+    let completed = 0;
+    try {
+      for (const lead of pending) {
+        setGeneratingLeadId(lead.id);
+        await generateLeadEmail(lead.id, {
+          forceCrawl: !(lead.captured_pages && lead.captured_pages.length > 0),
+        });
+        completed += 1;
+        setBatchGenProgress({ done: completed, total: pending.length });
+      }
+      showToast(`Generated personalized emails for ${completed} lead(s) in ${selectedCampaign?.name}!`);
+    } finally {
+      setGeneratingLeadId(null);
+      setIsBatchGenerating(false);
+      setBatchGenProgress(null);
+    }
   };
 
   // Instagram Direct Message Outreach
@@ -286,6 +340,11 @@ export default function OutreachPage() {
   // Batch Outreach Trigger: 1-Click Send across campaign
   const handleBatchSendCampaign = () => {
     if (!selectedCampaignId || campaignLeads.length === 0) return;
+    const readyLeads = campaignLeads.filter((l) => Boolean(l.email_body && l.email_body.trim()));
+    if (readyLeads.length === 0) {
+      showToast('Generate emails first ("Generate All Emails") before dispatching outreach!');
+      return;
+    }
 
     setIsBatchSending(true);
     setTimeout(() => {
@@ -294,7 +353,7 @@ export default function OutreachPage() {
       showToast(
         `Dispatched outreach to ${result.emailsSent} recipient emails across ${result.totalLeads} leads in ${selectedCampaign?.name}!`
       );
-    }, 1200);
+    }, 800);
   };
 
   const handleOpenLeadModal = (lead: Lead) => {
@@ -652,21 +711,37 @@ export default function OutreachPage() {
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleBatchSendCampaign}
-                  disabled={isBatchSending || campaignLeads.length === 0}
-                  className="px-5 py-3 rounded-xl bg-white hover:bg-blue-50 text-blue-900 font-bold text-xs flex items-center justify-center gap-2 transition shadow-lg shrink-0 cursor-pointer disabled:opacity-50"
-                >
-                  <Send className={`w-4 h-4 ${isBatchSending ? 'animate-pulse' : ''}`} />
-                  <span>
-                    {isBatchSending
-                      ? 'Dispatching Campaign...'
-                      : outreachMode === 'india'
-                      ? `🚀 1-Click Send All ${campaignLeads.length} Leads (Email + WA)`
-                      : `🚀 Send Outreach to All ${campaignLeads.length} Leads`}
-                  </span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleBatchGenerateEmails}
+                    disabled={isBatchGenerating || campaignLeads.length === 0}
+                    className="px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition shadow-lg cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className={`w-4 h-4 ${isBatchGenerating ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isBatchGenerating && batchGenProgress
+                        ? `Analyzing Sites (${batchGenProgress.done}/${batchGenProgress.total})...`
+                        : `Generate All Emails (${campaignLeads.filter((l) => !l.email_body?.trim()).length} Pending)`}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleBatchSendCampaign}
+                    disabled={isBatchSending || campaignLeads.filter((l) => Boolean(l.email_body?.trim())).length === 0}
+                    className="px-5 py-3 rounded-xl bg-white hover:bg-blue-50 text-blue-900 font-bold text-xs flex items-center justify-center gap-2 transition shadow-lg shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <Send className={`w-4 h-4 ${isBatchSending ? 'animate-pulse' : ''}`} />
+                    <span>
+                      {isBatchSending
+                        ? 'Dispatching Campaign...'
+                        : outreachMode === 'india'
+                        ? `🚀 Send Ready (${campaignLeads.filter((l) => Boolean(l.email_body?.trim())).length})`
+                        : `🚀 Send Ready (${campaignLeads.filter((l) => Boolean(l.email_body?.trim())).length})`}
+                    </span>
+                  </button>
+                </div>
               </div>
 
               {/* Filters & Search Toolbar */}
@@ -782,11 +857,28 @@ export default function OutreachPage() {
                           <div className="flex flex-wrap items-center gap-2 self-end sm:self-start">
                             <button
                               type="button"
+                              onClick={() => handleGenerateSingleEmail(lead)}
+                              disabled={generatingLeadId === lead.id}
+                              className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                              title="Analyze captured 4 pages & screenshots to generate a tailored email"
+                            >
+                              <RotateCw className={`w-3.5 h-3.5 ${generatingLeadId === lead.id ? 'animate-spin' : ''}`} />
+                              <span>
+                                {generatingLeadId === lead.id
+                                  ? 'Analyzing...'
+                                  : lead.email_body?.trim()
+                                  ? 'Regenerate Email'
+                                  : 'Generate Email'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
                               onClick={() => handleOpenLeadModal(lead)}
                               className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                             >
                               <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                              <span>AI Edit &amp; Inspect</span>
+                              <span>Inspect &amp; Screenshots</span>
                             </button>
 
                             {outreachMode === 'india' ? (
@@ -794,8 +886,9 @@ export default function OutreachPage() {
                                 {/* ⚡ UNIFIED 1-CLICK SEND: Dispatches Email via Hostinger SMTP AND WhatsApp simultaneously */}
                                 <button
                                   type="button"
+                                  disabled={!lead.email_body?.trim()}
                                   onClick={() => handleCombinedOutreach(lead)}
-                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm hover:shadow"
+                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-sm hover:shadow"
                                   title="1-Click: Dispatches Hostinger SMTP cold email to selected mailboxes AND launches WhatsApp Web with pre-filled AI pitch simultaneously"
                                 >
                                   <Zap className="w-3.5 h-3.5 fill-amber-300 text-amber-300" />
@@ -816,11 +909,16 @@ export default function OutreachPage() {
                                 {/* Email only button */}
                                 <button
                                   type="button"
+                                  disabled={!lead.email_body?.trim()}
                                   onClick={() => {
-                                    sendSingleLeadOutreach(lead.id, selected);
-                                    showToast(`Email dispatched to ${selected.length} emails for ${lead.name}!`);
+                                    const ok = sendSingleLeadOutreach(lead.id, selected);
+                                    showToast(
+                                      ok
+                                        ? `Email dispatched to ${selected.length} emails for ${lead.name}!`
+                                        : 'Generate email first before sending.'
+                                    );
                                   }}
-                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-600 text-xs font-medium flex items-center gap-1 transition cursor-pointer"
                                   title="Send Hostinger SMTP email only"
                                 >
                                   <Mail className="w-3 h-3 text-blue-600" />
@@ -831,11 +929,16 @@ export default function OutreachPage() {
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <button
                                   type="button"
+                                  disabled={!lead.email_body?.trim()}
                                   onClick={() => {
-                                    sendSingleLeadOutreach(lead.id, selected);
-                                    showToast(`Outreach sent to ${selected.length} emails for ${lead.name}!`);
+                                    const ok = sendSingleLeadOutreach(lead.id, selected);
+                                    showToast(
+                                      ok
+                                        ? `Outreach sent to ${selected.length} emails for ${lead.name}!`
+                                        : 'Generate email first before sending.'
+                                    );
                                   }}
-                                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                                  className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                                 >
                                   <Send className="w-3 h-3" />
                                   <span>Send Now</span>
@@ -1030,12 +1133,30 @@ export default function OutreachPage() {
 
                         {/* SDR Pitch Snippet */}
                         <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs space-y-1">
-                          <div className="font-semibold text-slate-800 text-[11px] truncate">
-                            Subject: {lead.email_subject || `quick idea for ${lead.name}`}
-                          </div>
-                          <p className="text-slate-600 text-[11px] line-clamp-2 leading-relaxed">
-                            {lead.email_body || `Hi ${summary.contactName}, reviewing your operation in ${lead.city}...`}
-                          </p>
+                          {lead.email_body?.trim() ? (
+                            <>
+                              <div className="font-semibold text-slate-800 text-[11px] truncate">
+                                Subject: {lead.email_subject || `Ideas for ${lead.name}'s website`}
+                              </div>
+                              <p className="text-slate-600 text-[11px] line-clamp-2 leading-relaxed">
+                                {lead.email_body}
+                              </p>
+                            </>
+                          ) : (
+                            <div className="flex items-center justify-between gap-2 py-0.5">
+                              <span className="text-[11px] text-amber-800 font-medium">
+                                ⏳ Email not generated yet · {lead.captured_pages?.length || (hasSite ? 1 : 0)} page(s) ready for AI screenshot audit
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleGenerateSingleEmail(lead)}
+                                disabled={generatingLeadId === lead.id}
+                                className="text-[11px] font-semibold text-blue-600 hover:underline shrink-0 cursor-pointer"
+                              >
+                                {generatingLeadId === lead.id ? 'Analyzing...' : 'Generate Now'}
+                              </button>
+                            </div>
+                          )}
                           {outreachMode === 'india' && lead.whatsapp_body && (
                             <div className="pt-2 border-t border-slate-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11px] text-emerald-900">
                               <div className="flex items-center gap-1.5 flex-1 min-w-0">

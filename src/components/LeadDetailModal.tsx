@@ -11,7 +11,7 @@ import {
   getWebsiteSearchUrl,
 } from '../lib/leadHelpers';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
-import { generateAiSdrPitch, type SdrAngle } from '../lib/geminiSdr';
+import { type SdrAngle } from '../lib/geminiSdr';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from './SocialIcons';
 import { WebsiteScreenshot } from './WebsiteScreenshot';
 import {
@@ -51,12 +51,13 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
     leads,
     updateLead,
     addLeadActivity,
+    generateLeadEmail,
+    sendSingleLeadOutreach,
     sendSingleWhatsAppOutreach,
     sendSingleInstagramOutreach,
     geminiApiKey,
     geminiApiStatus,
     setIsApiKeyModalOpen,
-    incrementGeminiUsage,
     verifyLeadLinks,
   } = useAppStore();
   const verifiedModalIds = useRef<Set<number>>(new Set());
@@ -65,6 +66,8 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
   const [selectedAngle, setSelectedAngle] = useState<SdrAngle>('screenshot_gap');
   const [customPrompt, setCustomPrompt] = useState('');
   const [isRegenerating, setIsRegenerating] = useState(false);
+  const [isRefreshingSite, setIsRefreshingSite] = useState(false);
+  const [selectedPageIdx, setSelectedPageIdx] = useState(0);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -86,12 +89,10 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
 
   useEffect(() => {
     if (lead) {
-      setSubject(lead.email_subject || `quick idea for ${lead.name}'s digital booking flow`);
-      setEmailBody(
-        lead.email_body ||
-          `Hi ${lead.personal_name || 'Team'},\n\nI was reviewing ${lead.name} and noticed an opportunity to improve your quotation conversion.\n\nBest regards,\nLaraib Asjad | Devacia`
-      );
+      setSubject(lead.email_subject || '');
+      setEmailBody(lead.email_body || '');
       setWhatsappBody(lead.whatsapp_body || '');
+      setSelectedPageIdx(0);
 
       const cleanSlug = lead.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
       const handle = (lead.instagram_handle || cleanSlug).replace(/^@/, '');
@@ -166,18 +167,43 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
   const handleRegeneratePitch = async () => {
     setIsRegenerating(true);
     try {
-      const generated = await generateAiSdrPitch(lead, selectedAngle, customPrompt, geminiApiKey);
-      incrementGeminiUsage();
-      setSubject(generated.subject);
-      setEmailBody(generated.email_body);
-      if (isIndia && generated.whatsapp_body) {
-        setWhatsappBody(generated.whatsapp_body);
+      const generated = await generateLeadEmail(activeLead.id, {
+        angle: selectedAngle,
+        customInstruction: customPrompt,
+        forceCrawl: !(activeLead.captured_pages && activeLead.captured_pages.length > 0),
+      });
+      if (generated) {
+        setSubject(generated.subject);
+        setEmailBody(generated.email_body);
+        if (isIndia && generated.whatsapp_body) {
+          setWhatsappBody(generated.whatsapp_body);
+        }
+        const pagesCount = generated.captured_pages?.length || activeLead.captured_pages?.length || 0;
+        const shotsCount = generated.screenshots_analyzed || 0;
+        showToast(
+          `Generated via ${generated.model_name} (${shotsCount} screenshot${shotsCount === 1 ? '' : 's'}, ${pagesCount} page${pagesCount === 1 ? '' : 's'})`
+        );
+      } else {
+        showToast('Could not generate personalized email');
       }
-      showToast(`Regenerated with Gemini 2.5 Flash (${selectedAngle.replace(/_/g, ' ')})`);
     } catch {
-      showToast('Regeneration completed with SDR template');
+      showToast('Email generation failed — check network or API key');
     } finally {
       setIsRegenerating(false);
+    }
+  };
+
+  const handleRefreshSiteCrawl = async () => {
+    setIsRefreshingSite(true);
+    try {
+      const res = await verifyLeadLinks(activeLead.id);
+      if (res.reachable) {
+        showToast(`Verified ${res.finalUrl || activeLead.website_url} and captured main pages!`);
+      } else {
+        showToast(res.error || 'No reachable website found online.');
+      }
+    } finally {
+      setIsRefreshingSite(false);
     }
   };
 
@@ -201,38 +227,37 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
   };
 
   const handleSendNow = () => {
+    if (!emailBody.trim()) {
+      showToast('Click "Generate Email" first so the outreach uses real site & screenshot analysis.');
+      return;
+    }
     if (selectedEmails.length === 0) {
       showToast('Please select at least 1 recipient email address.');
       return;
     }
 
     setIsSending(true);
-    setTimeout(() => {
-      const nowStr = new Date().toISOString();
-      const updated: Partial<Lead> = {
-        staging_status: 'launched',
-        stage: 'contacted',
-        email_subject: subject,
-        email_body: emailBody,
-        whatsapp_body: isIndia ? whatsappBody : null,
-        selected_emails: selectedEmails,
-        email_sent_at: nowStr,
-        whatsapp_sent_at: isIndia && whatsappBody ? nowStr : null,
-      };
-
-      updateLead(lead.id, updated);
-      addLeadActivity(
-        lead.id,
-        'Outreach Dispatched via Hostinger SMTP',
-        `Dispatched to ${selectedEmails.length} recipient emails: ${selectedEmails.join(', ')}.\nSubject: ${subject}`,
-        'smtp_dispatch'
-      );
-
-      setIsSending(false);
+    const ok = sendSingleLeadOutreach(lead.id, selectedEmails, {
+      email_subject: subject,
+      email_body: emailBody,
+    });
+    setIsSending(false);
+    if (ok) {
       setHasSent(true);
-      showToast(`Successfully dispatched outreach to ${selectedEmails.length} email addresses!`);
-      if (onSave) onSave({ ...lead, ...updated });
-    }, 1000);
+      showToast(`Dispatched personalized outreach via Hostinger SMTP to ${selectedEmails.length} email(s)!`);
+      if (onSave) {
+        onSave({
+          ...lead,
+          email_subject: subject,
+          email_body: emailBody,
+          selected_emails: selectedEmails,
+          staging_status: 'launched',
+          stage: 'contacted',
+        });
+      }
+    } else {
+      showToast('Could not dispatch email — ensure email body is generated first.');
+    }
   };
 
   return (
@@ -289,7 +314,8 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
             </button>
             <button
               onClick={handleSendNow}
-              disabled={isSending || selectedEmails.length === 0}
+              disabled={isSending || selectedEmails.length === 0 || !emailBody.trim()}
+              title={!emailBody.trim() ? 'Generate the personalized email first before sending' : 'Send Hostinger SMTP email'}
               className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-xs cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
@@ -476,10 +502,16 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                       type="button"
                       onClick={handleRegeneratePitch}
                       disabled={isRegenerating}
-                      className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                      className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition cursor-pointer shadow-xs"
                     >
                       <RotateCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
-                      <span>{isRegenerating ? 'Generating...' : 'Regenerate with AI'}</span>
+                      <span>
+                        {isRegenerating
+                          ? 'Analyzing 4 Pages & Screenshots...'
+                          : emailBody.trim()
+                          ? 'Regenerate Email'
+                          : 'Generate Email'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -589,12 +621,34 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                       <span>Copy</span>
                     </button>
                   </div>
-                  <textarea
-                    rows={9}
-                    value={emailBody}
-                    onChange={(e) => setEmailBody(e.target.value)}
-                    className="w-full p-3 text-xs font-sans leading-relaxed bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500 resize-y"
-                  />
+                  {!emailBody.trim() ? (
+                    <div className="p-5 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/60 text-center space-y-2.5">
+                      <p className="text-xs font-semibold text-slate-800">
+                        Email Not Generated Yet
+                      </p>
+                      <p className="text-[11px] text-slate-600 max-w-md mx-auto">
+                        SignalOS waits until you trigger AI generation so it can analyze{' '}
+                        <strong>{activeLead.captured_pages?.length || (hasWebsite ? 'up to 4' : 0)} website page(s)</strong>{' '}
+                        and full-page screenshots to write a personalized email.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleRegeneratePitch}
+                        disabled={isRegenerating}
+                        className="px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-xs font-bold rounded-lg inline-flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{isRegenerating ? 'Analyzing Screenshots & Generating...' : 'Generate Personalized Email Now'}</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <textarea
+                      rows={11}
+                      value={emailBody}
+                      onChange={(e) => setEmailBody(e.target.value)}
+                      className="w-full p-3 text-xs font-sans leading-relaxed bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500 resize-y"
+                    />
+                  )}
                 </div>
 
                 {/* India WhatsApp Message (if applicable) */}
@@ -732,73 +786,120 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
             </div>
           )}
 
-          {/* TAB 2: Screenshots (Desktop & Mobile) */}
+          {/* TAB 2: Full-Page Multi-Page Screenshots (Main 4 Pages Desktop & Mobile) */}
           {activeTab === 'screenshots' && (
             <div className="space-y-5">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Dual Viewport Screenshot Analysis
+                    Multi-Page Full Screenshot &amp; Feature Audit
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Desktop 1440×900 and Mobile 390×844 capture highlighting conversion gaps and layout shifts.
+                    Captures full-page Desktop &amp; Mobile renders across up to 4 main website pages for AI email personalization.
                   </p>
                 </div>
-                <a
-                  href={lead.website_url ? getWebsiteOpenUrl(lead) : getWebsiteSearchUrl(lead)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-blue-600 hover:underline font-semibold inline-flex items-center gap-1"
-                >
-                  <span>
-                    {lead.website_url && lead.website_reachable !== false
-                      ? 'Visit Live Website'
-                      : 'Find Website Online'}
-                  </span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleRefreshSiteCrawl}
+                    disabled={isRefreshingSite}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCw className={`w-3 h-3 ${isRefreshingSite ? 'animate-spin' : ''}`} />
+                    <span>{isRefreshingSite ? 'Scanning...' : hasWebsite ? 'Capture 4 Pages' : 'Check Online for Website'}</span>
+                  </button>
+                  <a
+                    href={activeLead.website_url ? getWebsiteOpenUrl(activeLead) : getWebsiteSearchUrl(activeLead)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-blue-600 hover:underline font-semibold inline-flex items-center gap-1"
+                  >
+                    <span>
+                      {activeLead.website_url && activeLead.website_reachable !== false
+                        ? 'Visit Live Website'
+                        : 'Find Website Online'}
+                    </span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
               </div>
 
               {hasWebsite ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {/* Desktop Frame */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                      <span className="flex items-center gap-1.5">
-                        <Monitor className="w-4 h-4 text-blue-600" /> Desktop Viewport (1440px)
-                      </span>
-                      <span className="font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                        Speed 82/100
-                      </span>
+                <>
+                  {/* Main 4 Pages Selector */}
+                  {activeLead.captured_pages && activeLead.captured_pages.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {activeLead.captured_pages.map((pg, idx) => (
+                        <button
+                          key={pg.url}
+                          type="button"
+                          onClick={() => setSelectedPageIdx(idx)}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                            selectedPageIdx === idx
+                              ? 'bg-blue-600 border-blue-600 text-white shadow-xs'
+                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                          }`}
+                          title={pg.url}
+                        >
+                          {idx + 1}. {pg.label}
+                        </button>
+                      ))}
                     </div>
+                  )}
 
-                    <div className="aspect-[16/10] bg-slate-100 rounded-xl border border-slate-200 overflow-hidden relative group shadow-xs">
-                      <WebsiteScreenshot lead={activeLead} viewport="desktop" />
-                      <div className="absolute top-3 right-3 bg-red-600 text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-sm z-20 pointer-events-none">
-                        Pin 1: Missing RFQ Cart
+                  {(() => {
+                    const pages = activeLead.captured_pages || [];
+                    const currentPage = pages[selectedPageIdx] || pages[0];
+                    const targetPageUrl = currentPage?.url || activeLead.website_url;
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        {/* Desktop Full-Page Frame */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                            <span className="flex items-center gap-1.5">
+                              <Monitor className="w-4 h-4 text-blue-600" />
+                              Desktop Full-Page ({currentPage?.label || 'Homepage'})
+                            </span>
+                            <span className="font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                              {activeLead.site_audit?.cms_platform || 'Audited'}
+                            </span>
+                          </div>
+
+                          <div className="aspect-[4/5] bg-slate-100 rounded-xl border border-slate-200 overflow-hidden relative group shadow-xs">
+                            <WebsiteScreenshot
+                              lead={activeLead}
+                              targetUrl={targetPageUrl}
+                              viewport="desktop"
+                              fullPage={true}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Mobile Full-Page Frame */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
+                            <span className="flex items-center gap-1.5">
+                              <Smartphone className="w-4 h-4 text-blue-600" />
+                              Mobile Full-Page ({currentPage?.label || 'Homepage'})
+                            </span>
+                            <span className="font-mono text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-200">
+                              {activeLead.site_audit?.has_pdf_menus ? 'PDF Menu Heavy' : 'Mobile UX Audit'}
+                            </span>
+                          </div>
+
+                          <div className="aspect-[4/5] bg-slate-100 rounded-xl border border-slate-200 overflow-hidden relative group shadow-xs">
+                            <WebsiteScreenshot
+                              lead={activeLead}
+                              targetUrl={targetPageUrl}
+                              viewport="mobile"
+                              fullPage={true}
+                            />
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-
-                  {/* Mobile Frame */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                      <span className="flex items-center gap-1.5">
-                        <Smartphone className="w-4 h-4 text-blue-600" /> Mobile Viewport (390px)
-                      </span>
-                      <span className="font-mono text-red-600 bg-red-50 px-2 py-0.5 rounded border border-red-200">
-                        Speed 44/100
-                      </span>
-                    </div>
-
-                    <div className="aspect-[16/10] bg-slate-100 rounded-xl border border-slate-200 overflow-hidden relative group shadow-xs">
-                      <WebsiteScreenshot lead={activeLead} viewport="mobile" />
-                      <div className="absolute top-3 right-3 bg-red-600 text-white text-[10px] font-mono font-bold px-2 py-0.5 rounded shadow-sm z-20 pointer-events-none">
-                        Pin 2: Slow 3.4s LCP
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                    );
+                  })()}
+                </>
               ) : (
                 /* No Website Showcase */
                 <div className="p-8 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/60 text-center space-y-3">
@@ -807,30 +908,29 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-slate-900">
-                      No Official Website Detected for {lead.name}
+                      No Official Website Detected for {activeLead.name}
                     </h4>
                     <p className="text-xs text-slate-600 max-w-lg mx-auto mt-1">
-                      This business currently operates entirely via offline phone lines, physical directory listings, and social media. They do not own a website domain or automated customer booking funnel.
-                    </p>
-                  </div>
-                  <div className="inline-block p-3 rounded-lg bg-white border border-amber-200 text-xs text-left max-w-md mx-auto space-y-1">
-                    <div className="font-semibold text-amber-900">Devacia Diagnostic Pitch Angle:</div>
-                    <p className="text-slate-600 text-[11px]">
-                      "Position the risk of lost walk-in customers defaulting to web-enabled competitors in {lead.city}. Offer our turnkey {stack.name} digital storefront package with 100% code ownership."
+                      OpenStreetMap tags did not include a domain yet. Click <strong>Check Online for Website</strong> above to run a live search, or generate an outreach pitch positioned around launching a mobile-first site.
                     </p>
                   </div>
                 </div>
               )}
 
-              {/* Pinpoint Notes */}
+              {/* Observed Audit Signals */}
               <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                  Identified UI/UX Conversion Bottlenecks:
+                  Observed Website Signals &amp; Gaps (Used When You Click Generate Email):
                 </span>
                 <ul className="text-xs text-slate-600 space-y-1.5 list-disc list-inside">
-                  <li>{lead.detected_ui_ux_gap || 'Homepage lacks an interactive quotation calculator and real-time booking form.'}</li>
-                  <li>Mobile visitors must manually call or scroll through unformatted static text.</li>
-                  <li>Devacia offer solution: <strong className="text-blue-700">{stack.devacia_offer}</strong>.</li>
+                  {(activeLead.site_audit?.key_observations && activeLead.site_audit.key_observations.length > 0
+                    ? activeLead.site_audit.key_observations
+                    : activeLead.dossier?.digital_gaps || [
+                        activeLead.detected_ui_ux_gap || 'Relies on static pages without interactive booking or inquiry flows.',
+                      ]
+                  ).map((obs, i) => (
+                    <li key={i}>{obs}</li>
+                  ))}
                 </ul>
               </div>
             </div>

@@ -34,13 +34,14 @@ async function fetchMshots(targetUrl, width, height) {
   return { ok: false };
 }
 
-async function fetchThum(targetUrl, width, height, isMobile) {
+async function fetchThum(targetUrl, width, height, isMobile, fullPage = false) {
   const deviceSeg = isMobile ? 'iphone6/' : '';
-  const thumUrl = `https://image.thum.io/get/wait/2/width/${width}/crop/${height}/${deviceSeg}noanimate/${targetUrl}`;
+  const sizeSeg = fullPage ? `fullpage/wait/2/width/${width}/` : `wait/2/width/${width}/crop/${height}/`;
+  const thumUrl = `https://image.thum.io/get/${sizeSeg}${deviceSeg}noanimate/${targetUrl}`;
   try {
     const res = await fetch(thumUrl, {
       redirect: 'follow',
-      signal: AbortSignal.timeout(6500),
+      signal: AbortSignal.timeout(fullPage ? 8500 : 6500),
     });
     const ct = (res.headers.get('content-type') || '').toLowerCase();
     if (!res.ok || !ct.startsWith('image/')) return { ok: false };
@@ -48,55 +49,63 @@ async function fetchThum(targetUrl, width, height, isMobile) {
     if (buf.length < 48000) {
       return { ok: false, fallbackBuffer: buf, fallbackContentType: ct };
     }
-    return { ok: true, contentType: ct, buffer: buf, provider: 'thum.io' };
+    return { ok: true, contentType: ct, buffer: buf, provider: fullPage ? 'thum.io-fullpage' : 'thum.io' };
   } catch {
     return { ok: false };
   }
 }
 
-export async function captureWebsiteScreenshot(rawUrl, viewport = 'desktop') {
+export async function captureWebsiteScreenshot(rawUrl, viewport = 'desktop', options = {}) {
   const normalized = normalizeHttpUrl(rawUrl);
   if (!normalized) {
     return { ok: false, error: 'Invalid website URL' };
   }
 
   const isMobile = viewport === 'mobile';
+  const fullPage = Boolean(options?.fullPage);
 
   if (isMobile) {
-    // Run responsive mobile capture + mShots in parallel so total time stays comfortably under 7s
-    const [thumSettled, mshotsSettled] = await Promise.allSettled([
-      fetchThum(normalized, 390, 844, true),
+    const [fullSettled, tallSettled, mshotsSettled] = await Promise.allSettled([
+      fullPage ? fetchThum(normalized, 390, 2200, true, true) : Promise.resolve({ ok: false }),
+      fetchThum(normalized, 390, fullPage ? 1800 : 844, true, false),
       fetchMshots(normalized, 390, 844),
     ]);
-    const thumRes = thumSettled.status === 'fulfilled' ? thumSettled.value : { ok: false };
+    const fullRes = fullSettled.status === 'fulfilled' ? fullSettled.value : { ok: false };
+    const tallRes = tallSettled.status === 'fulfilled' ? tallSettled.value : { ok: false };
     const mshotsRes = mshotsSettled.status === 'fulfilled' ? mshotsSettled.value : { ok: false };
 
-    if (thumRes.ok) return thumRes;
+    if (fullRes.ok) return fullRes;
+    if (tallRes.ok) return tallRes;
     if (mshotsRes.ok) return mshotsRes;
-    if (thumRes.fallbackBuffer) {
+    const fallback = fullRes.fallbackBuffer ? fullRes : tallRes;
+    if (fallback.fallbackBuffer) {
       return {
         ok: true,
-        contentType: thumRes.fallbackContentType || 'image/png',
-        buffer: thumRes.fallbackBuffer,
+        contentType: fallback.fallbackContentType || 'image/png',
+        buffer: fallback.fallbackBuffer,
         provider: 'thum.io-fallback',
       };
     }
   } else {
-    // Desktop: run mShots + thum.io in parallel, preferring crisp mShots desktop render
-    const [mshotsSettled, thumSettled] = await Promise.allSettled([
+    const [fullSettled, tallSettled, mshotsSettled] = await Promise.allSettled([
+      fullPage ? fetchThum(normalized, 1280, 2200, false, true) : Promise.resolve({ ok: false }),
+      fetchThum(normalized, 1440, fullPage ? 1800 : 900, false, false),
       fetchMshots(normalized, 1280, 800),
-      fetchThum(normalized, 1440, 900, false),
     ]);
+    const fullRes = fullSettled.status === 'fulfilled' ? fullSettled.value : { ok: false };
+    const tallRes = tallSettled.status === 'fulfilled' ? tallSettled.value : { ok: false };
     const mshotsRes = mshotsSettled.status === 'fulfilled' ? mshotsSettled.value : { ok: false };
-    const thumRes = thumSettled.status === 'fulfilled' ? thumSettled.value : { ok: false };
 
+    if (fullPage && fullRes.ok) return fullRes;
+    if (fullPage && tallRes.ok) return tallRes;
     if (mshotsRes.ok) return mshotsRes;
-    if (thumRes.ok) return thumRes;
-    if (thumRes.fallbackBuffer) {
+    if (tallRes.ok) return tallRes;
+    const fallback = fullRes.fallbackBuffer ? fullRes : tallRes;
+    if (fallback.fallbackBuffer) {
       return {
         ok: true,
-        contentType: thumRes.fallbackContentType || 'image/png',
-        buffer: thumRes.fallbackBuffer,
+        contentType: fallback.fallbackContentType || 'image/png',
+        buffer: fallback.fallbackBuffer,
         provider: 'thum.io-fallback',
       };
     }

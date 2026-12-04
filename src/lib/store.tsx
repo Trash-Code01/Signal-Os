@@ -34,7 +34,15 @@ import {
   INITIAL_CRM_CUSTOM_PAGES,
 } from './mockData';
 import { HOSTINGER_SMTP_MAILBOXES } from './constants';
-import { generateAiSdrPitch, getEffectiveGeminiApiKey, STORAGE_KEY_GEMINI_KEY, STORAGE_KEY_GEMINI_STATUS } from './geminiSdr';
+import {
+  generateAiSdrPitch,
+  getEffectiveGeminiApiKey,
+  STORAGE_KEY_GEMINI_KEY,
+  STORAGE_KEY_GEMINI_STATUS,
+  type GeneratedPitch,
+  type SdrAngle,
+} from './geminiSdr';
+import { getLiveScreenshotCandidates } from './leadHelpers';
 import { getInSoftwareApiConfig } from './apiConfig';
 import {
   dedupeLeadList,
@@ -108,7 +116,10 @@ interface AppStoreContextType {
   recoverLeads: (ids: number[]) => void;
   permanentDeleteLeads: (ids: number[]) => void;
   enrichLeadContacts: (id: number, options: LookupOptions) => Promise<void>;
-  generateLeadEmail: (id: number) => Promise<string>;
+  generateLeadEmail: (
+    id: number,
+    options?: { angle?: SdrAngle; customInstruction?: string; forceCrawl?: boolean }
+  ) => Promise<GeneratedPitch | null>;
   addLeadActivity: (leadId: number, title: string, body: string, type?: 'note' | 'generated_email' | 'stage_change' | 'staging_approval' | 'smtp_dispatch' | 'whatsapp_dispatch' | 'instagram_dispatch') => void;
   // SignalOS v6 Staging & Launch Engine
   approveStagingLead: (leadId: number, edits?: { email_subject?: string; email_body?: string; whatsapp_body?: string | null }) => void;
@@ -116,7 +127,11 @@ interface AppStoreContextType {
   approveAllStaging: (filter?: { country?: string; stack_id?: string; website_status?: string }) => number;
   launchStack: (stackId: string, options?: { countryFilter?: string }) => { emailsSent: number; waSent: number; waBlocked: number };
   sendCampaignOutreach: (campaignId: number) => { emailsSent: number; waSent: number; waBlocked: number; totalLeads: number };
-  sendSingleLeadOutreach: (leadId: number, selectedEmails?: string[]) => boolean;
+  sendSingleLeadOutreach: (
+    leadId: number,
+    selectedEmails?: string[],
+    overrides?: { email_subject?: string; email_body?: string }
+  ) => boolean;
   sendSingleWhatsAppOutreach: (leadId: number, customPhone?: string, customMessage?: string) => Promise<{ success: boolean; message: string; targetUrl?: string }>;
   sendSingleInstagramOutreach: (leadId: number, customHandle?: string, customMessage?: string) => Promise<{ success: boolean; message: string; targetUrl?: string }>;
   toggleLeadEmailSelection: (leadId: number, email: string) => void;
@@ -1083,18 +1098,23 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const verifyLeadLinks = useCallback(
     async (leadId: number): Promise<{ reachable: boolean; finalUrl?: string; error?: string }> => {
       const target = leadsRef.current.find((l) => l.id === leadId);
-      if (!target || !target.website_url) {
-        return { reachable: false, error: 'No website URL on file' };
+      if (!target) {
+        return { reachable: false, error: 'Lead not found' };
       }
 
       try {
         const res = await fetch('/api/verify-link', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: target.website_url }),
+          body: JSON.stringify({
+            url: target.website_url || '',
+            name: target.name,
+            city: target.city,
+          }),
         });
         const data = await res.json().catch(() => ({}));
         const isReachable = Boolean(data?.reachable);
+        const resolvedUrl = isReachable ? data.finalUrl || target.website_url : target.website_url;
 
         setLeads((prev) =>
           prev.map((l) => {
@@ -1124,10 +1144,32 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               new Set([...(l.crawled_emails || []), ...((data?.emails as string[]) || [])])
             );
 
+            const capturedPages = Array.isArray(data?.captured_pages) && data.captured_pages.length > 0
+              ? data.captured_pages
+              : l.captured_pages || [];
+
             return {
               ...l,
-              website_url: isReachable && data.finalUrl ? data.finalUrl : l.website_url,
-              website_reachable: isReachable,
+              website_url: resolvedUrl || null,
+              website_status: isReachable && resolvedUrl ? 'has_website' : l.website_status,
+              website_reachable: resolvedUrl ? isReachable : null,
+              screenshot_analyzed: isReachable && resolvedUrl ? true : l.screenshot_analyzed,
+              desktop_screenshot_url:
+                isReachable && resolvedUrl
+                  ? getLiveScreenshotCandidates(resolvedUrl, 'desktop')[0]
+                  : l.desktop_screenshot_url,
+              mobile_screenshot_url:
+                isReachable && resolvedUrl
+                  ? getLiveScreenshotCandidates(resolvedUrl, 'mobile')[0]
+                  : l.mobile_screenshot_url,
+              captured_pages: capturedPages,
+              site_audit: data?.site_audit || l.site_audit || null,
+              crawled_pages_count: capturedPages.length || l.crawled_pages_count,
+              dossier: data?.site_audit?.key_observations?.length
+                ? { ...l.dossier, digital_gaps: data.site_audit.key_observations }
+                : l.dossier,
+              detected_ui_ux_gap:
+                data?.site_audit?.key_observations?.[0] || l.detected_ui_ux_gap,
               social_profiles: existingSocials,
               crawled_emails: mergedEmails,
             };
@@ -1293,34 +1335,95 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const generateLeadEmail = useCallback(
-    async (id: number) => {
-      const targetLead = leads.find((l) => l.id === id);
-      if (!targetLead) return '';
+    async (
+      id: number,
+      options?: { angle?: SdrAngle; customInstruction?: string; forceCrawl?: boolean }
+    ): Promise<GeneratedPitch | null> => {
+      const targetLead = leadsRef.current.find((l) => l.id === id);
+      if (!targetLead) return null;
 
-      try {
-        const pitch = await generateAiSdrPitch(targetLead, 'screenshot_gap', undefined, geminiApiKey);
-        incrementGeminiUsage();
+      const pitch = await generateAiSdrPitch(
+        targetLead,
+        options?.angle || 'screenshot_gap',
+        options?.customInstruction,
+        geminiApiKey,
+        { forceCrawl: options?.forceCrawl }
+      );
+      incrementGeminiUsage();
+      const nowStr = new Date().toISOString();
 
-        setLeads((prev) =>
-          prev.map((l) =>
-            l.id === id
-              ? {
-                  ...l,
-                  email_subject: pitch.subject,
-                  email_body: pitch.email_body,
-                  whatsapp_body: pitch.whatsapp_body,
-                }
-              : l
-          )
-        );
+      setLeads((prev) =>
+        prev.map((l) => {
+          if (l.id !== id) return l;
 
-        return pitch.email_body;
-      } catch (err) {
-        console.warn('generateLeadEmail fallback:', err);
-        return targetLead.email_body || `Hi ${targetLead.personal_name || 'Team'},\n\nI was reviewing ${targetLead.name} and noticed an opportunity to improve your online conversion funnel.\n\nBest regards,\nLaraib Asjad | Devacia`;
-      }
+          const existingSocials = Array.isArray(l.social_profiles) ? [...l.social_profiles] : [];
+          if (pitch.socials) {
+            const mergeSocial = (platform: string, url?: string | null) => {
+              if (!url) return;
+              const idx = existingSocials.findIndex(
+                (s) => s.platform.toLowerCase() === platform.toLowerCase()
+              );
+              if (idx >= 0) existingSocials[idx] = { platform, url, verified: true };
+              else existingSocials.push({ platform, url, verified: true });
+            };
+            mergeSocial('Instagram', pitch.socials.instagram);
+            mergeSocial('Facebook', pitch.socials.facebook);
+            mergeSocial('LinkedIn', pitch.socials.linkedin);
+            mergeSocial('Twitter', pitch.socials.twitter);
+          }
+
+          const mergedEmails = Array.from(
+            new Set([...(l.crawled_emails || []), ...(pitch.emails || [])].filter(Boolean))
+          );
+          const resolvedSiteUrl = pitch.website_url || l.website_url || null;
+          const capturedPages =
+            pitch.captured_pages && pitch.captured_pages.length > 0
+              ? pitch.captured_pages
+              : l.captured_pages || [];
+
+          return {
+            ...l,
+            website_url: resolvedSiteUrl,
+            website_status: pitch.website_status || l.website_status,
+            website_reachable:
+              pitch.website_reachable !== undefined ? pitch.website_reachable : l.website_reachable,
+            desktop_screenshot_url: resolvedSiteUrl
+              ? getLiveScreenshotCandidates(resolvedSiteUrl, 'desktop')[0]
+              : l.desktop_screenshot_url,
+            mobile_screenshot_url: resolvedSiteUrl
+              ? getLiveScreenshotCandidates(resolvedSiteUrl, 'mobile')[0]
+              : l.mobile_screenshot_url,
+            captured_pages: capturedPages,
+            site_audit: pitch.site_audit || l.site_audit || null,
+            crawled_pages_count: capturedPages.length || l.crawled_pages_count,
+            screenshot_analyzed: capturedPages.length > 0 || Boolean(resolvedSiteUrl),
+            dossier:
+              pitch.visual_findings && pitch.visual_findings.length > 0
+                ? { ...l.dossier, digital_gaps: pitch.visual_findings }
+                : l.dossier,
+            detected_ui_ux_gap: pitch.visual_findings?.[0] || l.detected_ui_ux_gap,
+            social_profiles: existingSocials,
+            crawled_emails: mergedEmails,
+            email_subject: pitch.subject,
+            email_body: pitch.email_body,
+            whatsapp_body: pitch.whatsapp_body !== undefined ? pitch.whatsapp_body : l.whatsapp_body,
+            email_generated_at: nowStr,
+          };
+        })
+      );
+
+      addLeadActivity(
+        id,
+        'AI Personalized Email Generated',
+        `Analyzed ${pitch.captured_pages?.length || 1} page(s) & ${
+          pitch.screenshots_analyzed || 0
+        } live screenshot(s) via ${pitch.model_name}.`,
+        'generated_email'
+      );
+
+      return pitch;
     },
-    [leads, geminiApiKey, incrementGeminiUsage]
+    [geminiApiKey, incrementGeminiUsage, addLeadActivity]
   );
 
   // Staging: Approve Single Lead
@@ -1471,7 +1574,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const sendCampaignOutreach = useCallback(
     (campaignId: number) => {
-      const campLeads = leads.filter((l) => l.campaign_id === campaignId && !l.deleted_at);
+      const campLeads = leads.filter(
+        (l) => l.campaign_id === campaignId && !l.deleted_at && Boolean(l.email_body && l.email_body.trim())
+      );
 
       if (campLeads.length === 0) {
         return { emailsSent: 0, waSent: 0, waBlocked: 0, totalLeads: 0 };
@@ -1548,7 +1653,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       setLeads((prev) =>
         prev.map((l) => {
-          if (l.campaign_id === campaignId) {
+          if (l.campaign_id === campaignId && Boolean(l.email_body && l.email_body.trim())) {
             return {
               ...l,
               staging_status: 'launched',
@@ -1569,9 +1674,19 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const sendSingleLeadOutreach = useCallback(
-    (leadId: number, targetEmails?: string[]) => {
-      const targetLead = leads.find((l) => l.id === leadId);
+    (
+      leadId: number,
+      targetEmails?: string[],
+      overrides?: { email_subject?: string; email_body?: string }
+    ) => {
+      const targetLead = leadsRef.current.find((l) => l.id === leadId);
       if (!targetLead) return false;
+
+      const finalBody = (overrides?.email_body ?? targetLead.email_body ?? '').trim();
+      const finalSubject = (overrides?.email_subject ?? targetLead.email_subject ?? '').trim();
+      if (!finalBody) {
+        return false;
+      }
 
       const emailsToDispatch =
         targetEmails && targetEmails.length > 0
@@ -1600,8 +1715,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         // Live dispatch via Hostinger SMTP + IMAP Sent save
         dispatchHostingerSmtp({
           recipient: em,
-          subject: targetLead.email_subject || `quick observation on ${targetLead.name}`,
-          body: targetLead.email_body || `Hi,\n\nI was reviewing ${targetLead.name} and wanted to follow up.\n\nBest regards,\nDevacia`,
+          subject: finalSubject || `Ideas for ${targetLead.name}'s website (${targetLead.city})`,
+          body: finalBody,
           senderEmail: mailbox,
         }).catch((err) => console.warn('Background send error:', err));
       });
@@ -1638,6 +1753,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           l.id === leadId
             ? {
                 ...l,
+                email_subject: finalSubject || l.email_subject,
+                email_body: finalBody,
+                selected_emails: emailsToDispatch,
                 staging_status: 'launched',
                 stage: 'contacted',
                 email_sent_at: nowStr,

@@ -11,10 +11,12 @@ import {
   markHostingerMessageSeen,
 } from './netlify/functions/_lib/hostingerMail.mjs';
 import {
+  crawlWebsiteMainPages,
   discoverLiveBusinesses,
-  verifyAndCrawlWebsite,
+  findBusinessWebsite,
 } from './netlify/functions/_lib/leadDiscovery.mjs';
 import { captureWebsiteScreenshot } from './netlify/functions/_lib/screenshot.mjs';
+import { generatePersonalizedEmailFromSite } from './netlify/functions/_lib/aiEmailGenerator.mjs';
 
 function readJsonBody(req: IncomingMessage): Promise<any> {
   return new Promise((resolve, reject) => {
@@ -109,32 +111,38 @@ function hostingerMailPlugin(): Plugin {
         }
       });
 
-      // 6. Verify Single Website & Crawl Social Links
+      // 6. Verify Single Website & Crawl Main Up-to-4 Pages
       server.middlewares.use('/api/verify-link', async (req, res) => {
         try {
           const payload = req.method === 'POST' ? await readJsonBody(req) : {};
-          if (!payload?.url) {
-            sendJson(res, 400, { success: false, reachable: false, error: 'Missing url' });
+          let targetUrl = payload?.url || '';
+          if (!targetUrl && payload?.name) {
+            targetUrl = (await findBusinessWebsite(payload.name, payload?.city || '')) || '';
+          }
+          if (!targetUrl) {
+            sendJson(res, 200, { success: true, reachable: false, error: 'No website found online', captured_pages: [] });
             return;
           }
-          const result = await verifyAndCrawlWebsite(payload.url, 3800);
+          const result = await crawlWebsiteMainPages(targetUrl, { timeoutMs: 3800, maxPages: 4 });
           sendJson(res, 200, { success: true, ...result });
         } catch (err: any) {
           sendJson(res, 500, { success: false, reachable: false, error: err?.message || 'Verification failed' });
         }
       });
 
-      // 7. Capture Live Desktop/Mobile Screenshot (Server-side proxy with mShots warmup + thum.io iphone6)
+      // 7. Capture Live Desktop/Mobile Screenshot (Server-side proxy with fullPage support)
       server.middlewares.use('/api/screenshot', async (req, res) => {
         try {
           const parsed = new URL(req.url || '/', 'http://localhost:3000');
           const targetUrl = parsed.searchParams.get('url') || '';
           const viewport = parsed.searchParams.get('viewport') === 'mobile' ? 'mobile' : 'desktop';
+          const fullPage =
+            parsed.searchParams.get('fullPage') === '1' || parsed.searchParams.get('fullPage') === 'true';
           if (!targetUrl) {
             sendJson(res, 400, { error: 'Missing url parameter' });
             return;
           }
-          const result = await captureWebsiteScreenshot(targetUrl, viewport);
+          const result = await captureWebsiteScreenshot(targetUrl, viewport, { fullPage });
           if (!result.ok || !result.buffer) {
             sendJson(res, 502, { error: result.error || 'Capture failed' });
             return;
@@ -145,6 +153,21 @@ function hostingerMailPlugin(): Plugin {
           res.end(result.buffer);
         } catch (err: any) {
           sendJson(res, 500, { error: err?.message || 'Screenshot proxy error' });
+        }
+      });
+
+      // 8. Multimodal AI Personalized Email Generation (Screenshot Vision + 4-page HTML Audit)
+      server.middlewares.use('/api/generate-email', async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { success: false, error: 'Method not allowed' });
+          return;
+        }
+        try {
+          const payload = await readJsonBody(req);
+          const result = await generatePersonalizedEmailFromSite(payload || {});
+          sendJson(res, result.success ? 200 : 400, result);
+        } catch (err: any) {
+          sendJson(res, 500, { success: false, error: err?.message || 'AI email generation failed' });
         }
       });
 

@@ -10,29 +10,37 @@ import { Monitor, Smartphone, RotateCw, ExternalLink } from 'lucide-react';
 interface WebsiteScreenshotProps {
   lead: Lead;
   viewport: 'desktop' | 'mobile';
+  targetUrl?: string | null;
+  fullPage?: boolean;
 }
 
-export function WebsiteScreenshot({ lead, viewport }: WebsiteScreenshotProps) {
+export function WebsiteScreenshot({ lead, viewport, targetUrl, fullPage = true }: WebsiteScreenshotProps) {
   const [attemptIdx, setAttemptIdx] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
   const [allFailed, setAllFailed] = useState(false);
   const [cacheBust, setCacheBust] = useState<number | undefined>(undefined);
 
-  const normalizedWebsite = normalizeWebsiteUrl(lead.website_url);
-  const storedUrl =
-    viewport === 'desktop' ? lead.desktop_screenshot_url : lead.mobile_screenshot_url;
+  const normalizedWebsite = normalizeWebsiteUrl(targetUrl || lead.website_url);
+  const storedUrl = targetUrl
+    ? undefined
+    : viewport === 'desktop'
+    ? lead.desktop_screenshot_url
+    : lead.mobile_screenshot_url;
 
   const candidates = useMemo(() => {
     if (!normalizedWebsite || lead.website_reachable === false) return [];
-    const list: string[] = [];
-    if (!cacheBust && storedUrl && !isPlaceholderScreenshotUrl(storedUrl)) {
-      list.push(storedUrl);
-    }
-    for (const url of getLiveScreenshotCandidates(normalizedWebsite, viewport, cacheBust)) {
-      if (!list.includes(url)) list.push(url);
+    const list = getLiveScreenshotCandidates(normalizedWebsite, viewport, cacheBust, fullPage);
+    if (
+      !cacheBust &&
+      storedUrl &&
+      !isPlaceholderScreenshotUrl(storedUrl) &&
+      storedUrl.startsWith('/api/screenshot') &&
+      !list.includes(storedUrl)
+    ) {
+      list.unshift(storedUrl);
     }
     return list;
-  }, [normalizedWebsite, lead.website_reachable, storedUrl, viewport, cacheBust]);
+  }, [normalizedWebsite, lead.website_reachable, storedUrl, viewport, cacheBust, fullPage]);
 
   useEffect(() => {
     setAttemptIdx(0);

@@ -143,7 +143,8 @@ export function isPlaceholderScreenshotUrl(url?: string | null): boolean {
 export function getLiveScreenshotCandidates(
   websiteUrl?: string | null,
   viewport: 'desktop' | 'mobile' = 'desktop',
-  cacheBust?: number
+  cacheBust?: number,
+  fullPage = true
 ): string[] {
   const normalized = normalizeWebsiteUrl(websiteUrl);
   if (!normalized) return [];
@@ -154,12 +155,15 @@ export function getLiveScreenshotCandidates(
   const maxAgeSeg = cacheBust ? 'maxAge/0/' : '';
   const deviceSeg = isDesktop ? '' : 'iphone6/';
   const bustParam = cacheBust ? `&t=${cacheBust}` : '';
+  const fullParam = fullPage ? '&fullPage=1' : '';
 
   const proxyCapture = `/api/screenshot?url=${encodeURIComponent(
     normalized
-  )}&viewport=${viewport}${bustParam}`;
+  )}&viewport=${viewport}${fullParam}${bustParam}`;
 
-  const thum = `https://image.thum.io/get/${maxAgeSeg}wait/3/width/${width}/crop/${height}/${deviceSeg}noanimate/${normalized}`;
+  const thum = fullPage
+    ? `https://image.thum.io/get/${maxAgeSeg}fullpage/wait/2/width/${isDesktop ? 1280 : 390}/${deviceSeg}noanimate/${normalized}`
+    : `https://image.thum.io/get/${maxAgeSeg}wait/3/width/${width}/crop/${height}/${deviceSeg}noanimate/${normalized}`;
 
   const mshots = `https://s0.wp.com/mshots/v1/${encodeURIComponent(normalized)}?w=${
     isDesktop ? 1280 : 390

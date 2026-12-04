@@ -137,6 +137,33 @@ export interface IndustryStackMeta {
   sla?: string;
 }
 
+export interface CapturedPageAudit {
+  url: string;
+  label: string;
+  title?: string;
+  headings?: string[];
+  excerpt?: string;
+  desktop_screenshot_url: string;
+  mobile_screenshot_url: string;
+  captured_at?: string;
+}
+
+export interface SiteAuditSummary {
+  cms_platform?: string;
+  has_viewport_meta?: boolean;
+  has_pdf_menus?: boolean;
+  pdf_urls?: string[];
+  has_online_reservation?: boolean;
+  has_online_ordering?: boolean;
+  has_catering?: boolean;
+  has_quote_form?: boolean;
+  has_contact_form?: boolean;
+  pages_crawled?: number;
+  story_highlights?: string;
+  page_titles?: string[];
+  key_observations?: string[];
+}
+
 export interface Lead {
   id: number;
   name: string;
@@ -191,6 +218,9 @@ export interface Lead {
   verification_badges: string[];
   desktop_screenshot_url?: string;
   mobile_screenshot_url?: string;
+  captured_pages?: CapturedPageAudit[];
+  site_audit?: SiteAuditSummary | null;
+  email_generated_at?: string | null;
   detected_ui_ux_gap?: string;
   ui_ux_pins?: UiUxGapPin[];
   ticket_estimate?: string;
