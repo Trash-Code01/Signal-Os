@@ -144,7 +144,11 @@ function hostingerMailPlugin(): Plugin {
           }
           const result = await captureWebsiteScreenshot(targetUrl, viewport, { fullPage });
           if (!result.ok || !result.buffer) {
-            sendJson(res, 502, { error: result.error || 'Capture failed' });
+            res.setHeader('Cache-Control', 'no-store');
+            sendJson(res, result.blockedByWaf ? 422 : 502, {
+              error: result.error || 'Capture failed',
+              blockedByWaf: Boolean(result.blockedByWaf),
+            });
             return;
           }
           res.statusCode = 200;

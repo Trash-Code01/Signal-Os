@@ -16,9 +16,15 @@ export const handler = async (event) => {
   const result = await captureWebsiteScreenshot(url, viewport, { fullPage });
   if (!result.ok || !result.buffer) {
     return {
-      statusCode: 502,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ error: result.error || 'Screenshot capture failed' }),
+      statusCode: result.blockedByWaf ? 422 : 502,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      },
+      body: JSON.stringify({
+        error: result.error || 'Screenshot capture failed',
+        blockedByWaf: Boolean(result.blockedByWaf),
+      }),
     };
   }
 

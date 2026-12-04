@@ -422,7 +422,7 @@ Devacia — Digital Growth Partner
 https://www.devacia.com/
 
 STRICT RULES:
-1. NEVER invent details! Only cite facts, copy, nav items, or UI observations ACTUALLY present in the screenshots or crawled pages. Never repeat cookie-cutter phrases when specifics differ — sound like Laraib personally audited their business.
+1. NEVER invent details! Only cite facts, copy, nav items, or UI observations ACTUALLY present in the screenshots or crawled pages. If any screenshot shows a Cloudflare / firewall / 403 / bot verification screen, IGNORE that image completely and rely solely on verified HTML/crawl data (never mention Cloudflare or block pages in the email). Never repeat cookie-cutter phrases when specifics differ — sound like Laraib personally audited their business.
 2. NEVER output generic placeholders. Adapt every bullet and insight to the exact industry (${industryLabel}) and what the site already has vs lacks.
 3. Zero AI clichés ("I hope this finds you well", "digital landscape", "synergy", "elevate your brand").
 4. Never mention internal system terms like "4 key pages", "OSM", or "crawled metadata".

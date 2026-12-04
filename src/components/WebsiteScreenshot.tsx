@@ -76,18 +76,29 @@ export function WebsiteScreenshot({ lead, viewport, targetUrl, fullPage = true }
           {lead.website_reachable === false
             ? 'Website domain unreachable'
             : normalizedWebsite
-            ? 'Live screenshot unavailable'
+            ? 'Live screenshot unavailable (site firewall/bot protection or timeout)'
             : `No ${viewport} website render`}
         </span>
         {normalizedWebsite && lead.website_reachable !== false && (
-          <button
-            type="button"
-            onClick={() => setCacheBust(Date.now())}
-            className="mt-2 px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCw className="w-3 h-3" />
-            <span>Retry Capture</span>
-          </button>
+          <div className="mt-2 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCacheBust(Date.now())}
+              className="px-2.5 py-1 rounded bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3" />
+              <span>Retry Capture</span>
+            </button>
+            <a
+              href={normalizedWebsite}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1 rounded bg-blue-50 border border-blue-200 text-blue-700 hover:bg-blue-100 text-[11px] font-medium inline-flex items-center gap-1"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>Open Site</span>
+            </a>
+          </div>
         )}
       </div>
     );

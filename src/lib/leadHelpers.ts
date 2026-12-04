@@ -150,10 +150,6 @@ export function getLiveScreenshotCandidates(
   if (!normalized) return [];
 
   const isDesktop = viewport === 'desktop';
-  const width = isDesktop ? 1440 : 390;
-  const height = isDesktop ? 900 : 844;
-  const maxAgeSeg = cacheBust ? 'maxAge/0/' : '';
-  const deviceSeg = isDesktop ? '' : 'iphone6/';
   const bustParam = cacheBust ? `&t=${cacheBust}` : '';
   const fullParam = fullPage ? '&fullPage=1' : '';
 
@@ -161,15 +157,12 @@ export function getLiveScreenshotCandidates(
     normalized
   )}&viewport=${viewport}${fullParam}${bustParam}`;
 
-  const thum = fullPage
-    ? `https://image.thum.io/get/${maxAgeSeg}fullpage/wait/2/width/${isDesktop ? 1280 : 390}/${deviceSeg}noanimate/${normalized}`
-    : `https://image.thum.io/get/${maxAgeSeg}wait/3/width/${width}/crop/${height}/${deviceSeg}noanimate/${normalized}`;
-
+  // Fallback directly to WordPress mShots only if /api/screenshot is unavailable (never expose raw thum.io challenge frames)
   const mshots = `https://s0.wp.com/mshots/v1/${encodeURIComponent(normalized)}?w=${
     isDesktop ? 1280 : 390
   }&h=${isDesktop ? 800 : 844}`;
 
-  return [proxyCapture, thum, mshots];
+  return [proxyCapture, mshots];
 }
 
 export function getLeadContactSummary(lead: Lead): LeadContactSummary {
