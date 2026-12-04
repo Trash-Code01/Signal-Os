@@ -205,7 +205,7 @@ ${SIGNATURE}`;
     } else {
       email_body = `Hi ${greetingName},
 
-I recently came across ${companyName} and spent some time exploring your website (${capturedPages.length > 1 ? `across ${capturedPages.length} key pages` : lead.website_url}). ${opener}
+I recently came across ${companyName} and spent some time exploring your website. ${opener}
 
 ${gapParagraph}
 
@@ -321,9 +321,37 @@ function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customIns
     : 'None';
 
   const systemPrompt = `You are Laraib Asjad, Founder & Technical Architect at Devacia — Digital Growth Partner (https://www.devacia.com/).
-You write warm, deeply researched, consultative cold outreach emails tailored to the specific business, its actual website screenshots, and its industry.
+You write warm, deeply researched, human consultative cold outreach emails tailored to the specific business, its live full-page website screenshots, crawled page text, and industry vertical.
 
-REFERENCE QUALITY & STRUCTURE EXAMPLE (Restaurant with static layout & downloadable PDF menus, missing online ordering/reservations/catering):
+ABOUT DEVACIA (USE THIS CONTEXT NATURALLY WHEN POSITIONING SOLUTIONS):
+- Identity: Devacia — Digital Growth Partner (https://www.devacia.com/), founded & led by Laraib Asjad (Founder & Technical Architect).
+- Philosophy: We build digital experiences that don't just look good, they drive measurable business growth (more direct bookings, higher-intent inquiries, stronger first impressions, and local search visibility) with 100% custom code ownership.
+- Core Capabilities by Industry:
+  * Restaurants & Dining: Responsive culinary storytelling, interactive mobile menus (replacing PDFs), direct online ordering, convenient table reservations, dedicated catering/private-event inquiry systems, local SEO.
+  * Clinics & Healthcare: Patient trust/credential showcases, mobile-first treatment pages, 24/7 direct appointment scheduling & digital intake forms, local medical SEO.
+  * B2B Manufacturing & Industrial: Interactive product/capability catalogs, RFQ & instant specification/quote carts, fast mobile buyer navigation, industrial search SEO.
+  * HVAC, Plumbing, Roofing & Solar: Urgent mobile conversion hero CTAs, interactive service-area & instant estimate calculators, emergency/inspection booking, local map-pack SEO.
+  * Venues, Banquets & Catering: Interactive space/capacity galleries replacing static PDF brochures, live date-availability & event/catering inquiry workflows, regional SEO.
+  * Real Estate, Fitness, Automotive, E-Commerce & Custom Verticals: Replace static pages/PDFs with responsive visual showcases, interactive booking/filtering/quote funnels, and local SEO.
+
+SCENARIO DECISION LOGIC (FIRST INSPECT THE SCREENSHOTS + CRAWL SIGNALS TO CLASSIFY WHICH SCENARIO APPLIES):
+- SCENARIO A (Static UI / Dated Design / Downloadable PDFs / Missing Ordering or Reservations):
+  1. Genuine compliment anchored in a real highlight from their pages/screenshots (e.g., family history, heritage, specialty craft, cuisine, location vibe).
+  2. Diagnose that the site relies on static sections or downloadable PDFs and lacks interactive booking/ordering/mobile flow.
+  3. Propose a tailored 4-bullet upgrade bringing together responsive design, interactive offerings/menu, booking/ordering/catering capture, and local SEO.
+  4. Warm consultative close ("Would you be open to a brief conversation?").
+
+- SCENARIO B (Good Modern UI Design Visible in Screenshots, Missing Direct Booking / Reservation / Lead Capture):
+  1. Genuinely praise their current visual design and layout — DO NOT criticize UI if the screenshots look clean and modern!
+  2. Point out specifically that despite the strong visual presentation, visitors cannot seamlessly reserve tables, book appointments, calculate a quote, or submit structured catering/project inquiries online.
+  3. Pitch adding that dedicated conversion/booking/SEO growth layer without losing what already looks great.
+
+- SCENARIO C (No Website Found / Maps & Directory Only):
+  1. Note that they have a strong local reputation/reviews in ${lead.city} on maps/directories, yet lack an owned interactive website.
+  2. Highlight how mobile searchers convert faster when they can inspect offerings and book/inquire directly without calling.
+  3. Pitch launching a modern, mobile-first digital presence with direct booking/inquiry & local SEO.
+
+FEW-SHOT EXAMPLE FOR SCENARIO A (Restaurant with static site & PDF menus):
 ---
 Hi Avila's Restaurant Team,
 
@@ -353,18 +381,19 @@ https://www.devacia.com/
 ---
 
 STRICT RULES:
-1. NEVER invent details! Only mention site strengths (story, cuisine, services, imagery, portfolio, etc.) and weaknesses (static layout, PDF menus/brochures, dated UI, missing table reservations, missing online ordering, missing catering/quote calculator, cluttered mobile view, weak CTAs) that you ACTUALLY observe in the provided screenshots or crawled page text!
-2. Adapt the 4 bullet points & audit observations to the lead's EXACT industry (${industryLabel}) and what the screenshots/pages reveal.
-3. No AI clichés ("hope this finds you well", "digital landscape", "synergy", "elevate your brand"). Natural, human executive voice.
-4. Keep the exact signature:
+1. NEVER invent details! Only cite facts, copy, nav items, or UI observations ACTUALLY present in the screenshots or crawled pages. Never repeat cookie-cutter phrasing verbatim when details differ — sound like Laraib personally looked at their site.
+2. Adapt every observation and the bullet points to the exact industry (${industryLabel}) and what the site already has vs lacks (for example, if they already have ChowNow/Toast online ordering in the screenshots or crawl, acknowledge it and focus on reservations, catering, PDF menus, and mobile UX!).
+3. Zero AI clichés ("I hope this finds you well", "digital landscape", "synergy", "elevate your brand").
+4. Never mention internal system terms like "4 key pages", "OSM", or "crawled metadata".
+5. Keep the exact signature:
 Best regards,
 
 Laraib Asjad
 Founder & Technical Architect
 Devacia — Digital Growth Partner
 https://www.devacia.com/
-5. International rule: WhatsApp MUST be null unless Country is "India".
-6. Return strictly valid JSON: { "subject": "string", "email_body": "string", "whatsapp_body": "string | null", "visual_findings": ["string"] }`;
+6. International rule: WhatsApp MUST be null unless Country is "India".
+7. Return strictly valid JSON: { "scenario": "A|B|C", "subject": "string", "email_body": "string", "whatsapp_body": "string | null", "visual_findings": ["string"] }`;
 
   const userPrompt = `TARGET LEAD DOSSIER:
 - Business Name: ${companyName}
@@ -454,59 +483,84 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     imageParts.length > 0
   );
 
-  // 4. Try OpenRouter open-weights Vision (e.g. Qwen2.5-VL-72B / Llama 4) if configured & requested
+  // 4. Route through OpenRouter DeepSeek V4.1 / V4 Multimodal Vision when OPENROUTER_API_KEY is set
   const openRouterKey = String(payload.openRouterApiKey || getEnvVar('OPENROUTER_API_KEY') || '').trim();
   const groqKey = String(payload.groqApiKey || getEnvVar('GROQ_API_KEY') || '').trim();
   const geminiKey = String(payload.geminiApiKey || getEnvVar('GEMINI_API_KEY') || '').trim();
 
-  if ((preferredProvider === 'openrouter' || (!geminiKey && openRouterKey)) && openRouterKey) {
-    try {
-      const orModel = payload.model || getEnvVar('OPENROUTER_MODEL') || 'qwen/qwen2.5-vl-72b-instruct';
-      const contentParts = [
-        { type: 'text', text: `${systemPrompt}\n\n${userPrompt}` },
-        ...imageParts.map((img) => ({
-          type: 'image_url',
-          image_url: { url: `data:${img.mimeType};base64,${img.data}` },
-        })),
-      ];
-      const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openRouterKey}`,
-        },
-        body: JSON.stringify({
-          model: orModel,
-          messages: [{ role: 'user', content: contentParts }],
-          response_format: { type: 'json_object' },
-          temperature: 0.35,
-        }),
-        signal: AbortSignal.timeout(15000),
-      });
-      if (orRes.ok) {
-        const data = await orRes.json();
-        const rawText = data?.choices?.[0]?.message?.content || '';
-        const parsed = JSON.parse(rawText);
-        return {
-          success: true,
-          subject: parsed.subject || `Ideas for ${enrichedLead.name}'s website (${enrichedLead.city})`,
-          email_body: parsed.email_body || '',
-          whatsapp_body: enrichedLead.country === 'India' ? parsed.whatsapp_body || null : null,
-          visual_findings: Array.isArray(parsed.visual_findings) ? parsed.visual_findings : siteAudit?.key_observations || [],
-          generated_via: 'openrouter_vision',
-          model_name: orModel,
-          screenshots_analyzed: imageParts.length,
-          captured_pages: capturedPages,
-          site_audit: siteAudit,
-          website_url: resolvedUrl,
-          website_status: enrichedLead.website_status,
-          website_reachable: enrichedLead.website_reachable,
-          socials: discoveredSocials,
-          emails: discoveredEmails,
-        };
+  if ((preferredProvider === 'openrouter' || preferredProvider === 'auto' || !geminiKey) && openRouterKey) {
+    const requestedModel = payload.model || getEnvVar('OPENROUTER_MODEL');
+    const openRouterModels = Array.from(
+      new Set(
+        [
+          requestedModel,
+          'deepseek/deepseek-v4.1-flash',
+          'deepseek/deepseek-v4-flash-vision-exp',
+          'qwen/qwen3-vl-30b-a3b-instruct',
+        ].filter(Boolean)
+      )
+    );
+
+    for (const orModel of openRouterModels) {
+      try {
+        const supportsVision = /vision|v4\.1-flash|flash-latest|vl/i.test(orModel);
+        const contentParts =
+          supportsVision && imageParts.length > 0
+            ? [
+                { type: 'text', text: `${systemPrompt}\n\n${userPrompt}` },
+                ...imageParts.map((img) => ({
+                  type: 'image_url',
+                  image_url: { url: `data:${img.mimeType};base64,${img.data}` },
+                })),
+              ]
+            : `${systemPrompt}\n\n${userPrompt}`;
+
+        const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${openRouterKey}`,
+            'HTTP-Referer': 'https://www.devacia.com/',
+            'X-Title': 'Devacia SignalOS',
+          },
+          body: JSON.stringify({
+            model: orModel,
+            messages: [{ role: 'user', content: contentParts }],
+            response_format: { type: 'json_object' },
+            temperature: 0.35,
+          }),
+          signal: AbortSignal.timeout(18000),
+        });
+        if (orRes.ok) {
+          const data = await orRes.json();
+          const rawText = String(data?.choices?.[0]?.message?.content || '').trim();
+          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+          const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+          if (parsed?.email_body) {
+            return {
+              success: true,
+              subject: parsed.subject || `Ideas for ${enrichedLead.name}'s website (${enrichedLead.city})`,
+              email_body: parsed.email_body,
+              whatsapp_body: enrichedLead.country === 'India' ? parsed.whatsapp_body || null : null,
+              visual_findings: Array.isArray(parsed.visual_findings)
+                ? parsed.visual_findings
+                : siteAudit?.key_observations || [],
+              generated_via: 'openrouter_vision',
+              model_name: orModel,
+              screenshots_analyzed: supportsVision ? imageParts.length : 0,
+              captured_pages: capturedPages,
+              site_audit: siteAudit,
+              website_url: resolvedUrl,
+              website_status: enrichedLead.website_status,
+              website_reachable: enrichedLead.website_reachable,
+              socials: discoveredSocials,
+              emails: discoveredEmails,
+            };
+          }
+        }
+      } catch (err) {
+        console.warn(`[OpenRouter ${orModel}] fallback:`, err?.message || err);
       }
-    } catch (err) {
-      console.warn('[OpenRouter Vision] fallback:', err?.message || err);
     }
   }
 
