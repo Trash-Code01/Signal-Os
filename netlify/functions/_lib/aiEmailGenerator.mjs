@@ -260,23 +260,30 @@ ${SIGNATURE}`;
 }
 
 async function fetchScreenshotImageParts(capturedPages = []) {
-  // Capture up to 3 real images (Homepage Desktop + Homepage Mobile + Subpage Desktop) for Vision inspection
+  // Capture up to 4 compact images across the main crawled pages for fast Vision inspection
   const targets = [];
   if (capturedPages[0]?.url) {
-    targets.push({ label: `${capturedPages[0].label} (Desktop Full-Page)`, url: capturedPages[0].url, viewport: 'desktop' });
-    targets.push({ label: `${capturedPages[0].label} (Mobile Full-Page)`, url: capturedPages[0].url, viewport: 'mobile' });
+    targets.push({ label: `${capturedPages[0].label} (Desktop)`, url: capturedPages[0].url, viewport: 'desktop' });
+    targets.push({ label: `${capturedPages[0].label} (Mobile)`, url: capturedPages[0].url, viewport: 'mobile' });
   }
   for (const page of capturedPages.slice(1, 3)) {
-    targets.push({ label: `${page.label} (Desktop Full-Page)`, url: page.url, viewport: 'desktop' });
+    targets.push({ label: `${page.label} (Desktop)`, url: page.url, viewport: 'desktop' });
   }
 
   const settled = await Promise.allSettled(
     targets.map(async (t) => {
-      const cap = await captureWebsiteScreenshot(t.url, t.viewport, { fullPage: true });
-      if (!cap.ok || !cap.buffer || cap.buffer.length > 3500000) return null;
+      // First try tall/fullPage capture; if over 750KB, fetch compact viewport capture so Vision models respond quickly
+      let cap = await captureWebsiteScreenshot(t.url, t.viewport, { fullPage: true });
+      if (!cap.ok || !cap.buffer || cap.buffer.length > 750000) {
+        const compact = await captureWebsiteScreenshot(t.url, t.viewport, { fullPage: false });
+        if (compact.ok && compact.buffer && compact.buffer.length <= 950000) {
+          cap = compact;
+        }
+      }
+      if (!cap.ok || !cap.buffer || cap.buffer.length > 1200000) return null;
       return {
         label: t.label,
-        mimeType: (cap.contentType || 'image/png').split(';')[0],
+        mimeType: (cap.contentType || 'image/jpeg').split(';')[0],
         data: cap.buffer.toString('base64'),
       };
     })
@@ -286,6 +293,27 @@ async function fetchScreenshotImageParts(capturedPages = []) {
     .filter((r) => r.status === 'fulfilled' && r.value)
     .map((r) => r.value);
 }
+
+const DEVACIA_KNOWLEDGE_BASE = `ABOUT DEVACIA (WHO WE ARE & WHAT WE OFFER):
+- Agency: Devacia — Digital Growth Partner & Web Engineering / Performance Marketing Studio (https://www.devacia.com/), led by Laraib Asjad (Founder & Technical Architect).
+- Core Philosophy: We build custom digital experiences that don't just look modern—they fix conversion leaks, remove mobile friction, and turn local & B2B traffic into direct bookings, reservations, quote requests, and revenue with 100% custom code ownership.
+- Core Capabilities:
+  1. Custom Conversion Websites & Zero-SEO-Loss Redesigns (replacing static builders/PDFs without losing search rankings)
+  2. Speed & Core Web Vitals Optimization (fast mobile-first UX)
+  3. Conversion Rate Optimization (CRO) & Funnel Leak Repair (interactive booking, RFQ carts, quote calculators, direct ordering, intake forms)
+  4. SEO, Local Search & AI Search / GEO Visibility
+
+INDUSTRY PLAYBOOKS (PICK THE MATCHING VERTICAL OR ADAPT FOR CUSTOM INDUSTRIES):
+- Restaurants, Cafes & Quick-Serve: Interactive mobile digital menus (replacing PDF menus/menu image scans), streamlined direct online ordering (complementing ChowNow/Toast without third-party friction), convenient table reservations, dedicated catering & event inquiry forms, local dining SEO.
+- Private Clinics, Dental, Healthcare & Wellness: Patient-trust showcases (doctor credentials, treatments, insurance clarity), mobile-first treatment pages replacing downloadable PDFs, 24/7 direct online appointment booking & patient intake workflows, local healthcare SEO.
+- B2B Manufacturing, Wholesale & Industrial: Interactive capability & product catalogs (replacing static spec PDFs), tiered pricing or instant RFQ / specification inquiry carts, streamlined mobile procurement UX, technical industrial SEO.
+- HVAC, Plumbing, Roofing, Solar & Home Contractors: High-trust mobile service & emergency dispatch pages, interactive estimate / service-area / inspection booking funnels, project proof galleries, local map-pack SEO.
+- D2C Brands & E-Commerce (incl. Shopify / Etsy-to-Storefront): Fast mobile storefronts, interactive collection/sizing discovery, checkout CRO & custom quote/bulk inquiry flows, product & search SEO.
+- Real Estate Agencies & Developers: Interactive listing explorers, floor-plan & neighborhood showcases, direct viewing/consultation booking with CRM lead routing, regional SEO.
+- Wedding Venues, Banquets, Hotels & Events: Visual venue & capacity galleries (replacing static PDF brochures), interactive date-availability & event/catering package quote funnels, local event SEO.
+- Gyms, Fitness & Wellness Studios: Interactive class schedules & trainer spotlights, clear membership tiers, frictionless 1-click free trial / intro session booking on mobile, local fitness SEO.
+- Car Rental, Chauffeur & Fleet Services: Interactive fleet filtering, instant route/rate calculators, direct vehicle reservation & corporate account inquiry flows, travel & local SEO.
+- Custom / Corporate / Professional Services: Highlight real niche strengths observed on their site, pinpoint static brochures/PDFs or weak lead-intake flows, and propose a mobile-first conversion architecture, interactive booking/inquiry flow, and SEO/GEO visibility.`;
 
 function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customInstruction, hasImages) {
   const companyName = lead.name;
@@ -323,36 +351,27 @@ function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customIns
   const systemPrompt = `You are Laraib Asjad, Founder & Technical Architect at Devacia — Digital Growth Partner (https://www.devacia.com/).
 You write warm, deeply researched, human consultative cold outreach emails tailored to the specific business, its live full-page website screenshots, crawled page text, and industry vertical.
 
-ABOUT DEVACIA (USE THIS CONTEXT NATURALLY WHEN POSITIONING SOLUTIONS):
-- Identity: Devacia — Digital Growth Partner (https://www.devacia.com/), founded & led by Laraib Asjad (Founder & Technical Architect).
-- Philosophy: We build digital experiences that don't just look good, they drive measurable business growth (more direct bookings, higher-intent inquiries, stronger first impressions, and local search visibility) with 100% custom code ownership.
-- Core Capabilities by Industry:
-  * Restaurants & Dining: Responsive culinary storytelling, interactive mobile menus (replacing PDFs), direct online ordering, convenient table reservations, dedicated catering/private-event inquiry systems, local SEO.
-  * Clinics & Healthcare: Patient trust/credential showcases, mobile-first treatment pages, 24/7 direct appointment scheduling & digital intake forms, local medical SEO.
-  * B2B Manufacturing & Industrial: Interactive product/capability catalogs, RFQ & instant specification/quote carts, fast mobile buyer navigation, industrial search SEO.
-  * HVAC, Plumbing, Roofing & Solar: Urgent mobile conversion hero CTAs, interactive service-area & instant estimate calculators, emergency/inspection booking, local map-pack SEO.
-  * Venues, Banquets & Catering: Interactive space/capacity galleries replacing static PDF brochures, live date-availability & event/catering inquiry workflows, regional SEO.
-  * Real Estate, Fitness, Automotive, E-Commerce & Custom Verticals: Replace static pages/PDFs with responsive visual showcases, interactive booking/filtering/quote funnels, and local SEO.
+${DEVACIA_KNOWLEDGE_BASE}
 
-SCENARIO DECISION LOGIC (FIRST INSPECT THE SCREENSHOTS + CRAWL SIGNALS TO CLASSIFY WHICH SCENARIO APPLIES):
-- SCENARIO A (Static UI / Dated Design / Downloadable PDFs / Missing Ordering or Reservations):
-  1. Genuine compliment anchored in a real highlight from their pages/screenshots (e.g., family history, heritage, specialty craft, cuisine, location vibe).
-  2. Diagnose that the site relies on static sections or downloadable PDFs and lacks interactive booking/ordering/mobile flow.
-  3. Propose a tailored 4-bullet upgrade bringing together responsive design, interactive offerings/menu, booking/ordering/catering capture, and local SEO.
-  4. Warm consultative close ("Would you be open to a brief conversation?").
+SCENARIO DECISION LOGIC (INSPECT THE SCREENSHOTS + CRAWL SIGNALS FIRST TO CLASSIFY):
+- SCENARIO A (Static UI / Dated Design / Downloadable PDFs / Missing Online Ordering, Booking, Reservations, or RFQ):
+  1. Genuine compliment anchored in real details observed on their pages/screenshots (e.g., family story, culinary craft, clinic specialties, manufacturing precision, neighborhood roots).
+  2. Call out clearly what holds the site back today (e.g., static sections, downloadable PDF brochures/menus, tiny menu images, raw email/phone-only workflows) and how that impacts mobile visitors.
+  3. Transition naturally ("At Devacia, we help businesses build digital experiences that don't just look good but also support business growth.") and pitch a tailored 4-bullet upgrade aligned with their EXACT industry (${industryLabel}).
+  4. Warm consultative close ("I'd love to share a few ideas for how we could approach this. Would you be open to a brief conversation?").
 
-- SCENARIO B (Good Modern UI Design Visible in Screenshots, Missing Direct Booking / Reservation / Lead Capture):
-  1. Genuinely praise their current visual design and layout — DO NOT criticize UI if the screenshots look clean and modern!
-  2. Point out specifically that despite the strong visual presentation, visitors cannot seamlessly reserve tables, book appointments, calculate a quote, or submit structured catering/project inquiries online.
-  3. Pitch adding that dedicated conversion/booking/SEO growth layer without losing what already looks great.
+- SCENARIO B (Strong Modern Visual UI Visible in Screenshots, Missing Direct Booking / Reservation / Quote / Catering Flow):
+  1. Genuinely praise their clean, modern design & branding visible in the screenshots — DO NOT criticize design if it looks sharp!
+  2. Note specifically what's missing cleanly (e.g., "while the site has a strong layout and existing ordering link, guests still can't reserve a table / submit a catering quote / schedule an appointment / configure an RFQ directly on-site without calling").
+  3. Pitch adding that conversion & SEO/local search growth layer to complement their visual brand.
 
 - SCENARIO C (No Website Found / Maps & Directory Only):
-  1. Note that they have a strong local reputation/reviews in ${lead.city} on maps/directories, yet lack an owned interactive website.
-  2. Highlight how mobile searchers convert faster when they can inspect offerings and book/inquire directly without calling.
-  3. Pitch launching a modern, mobile-first digital presence with direct booking/inquiry & local SEO.
+  1. Note that they already have local visibility/reputation in ${lead.city} on maps/directories, yet lack an owned interactive website.
+  2. Explain briefly how mobile searchers convert faster when they can browse offerings and book/inquire online instead of defaulting to competitors.
+  3. Pitch launching a complete mobile-first site + booking/inquiry portal tailored to ${industryLabel}.
 
-FEW-SHOT EXAMPLE FOR SCENARIO A (Restaurant with static site & PDF menus):
----
+FEW-SHOT EXAMPLES:
+[Example 1 — Restaurant, Scenario A (Static + PDFs, missing ordering/reservations/catering)]:
 Hi Avila's Restaurant Team,
 
 I recently came across Avila's Restaurant and spent some time exploring your website. I particularly liked how you present your restaurant's history and family story. There's a lot of character behind the brand, and I think the website could do a much better job of bringing that experience to life online.
@@ -378,11 +397,33 @@ Laraib Asjad
 Founder & Technical Architect
 Devacia — Digital Growth Partner
 https://www.devacia.com/
----
+
+[Example 2 — Non-Restaurant / Clinic or B2B, Scenario B (Good UI, missing interactive booking/RFQ)]:
+Hi Northstar Dental Studio Team,
+
+I spent some time browsing your site and really appreciated how clean the clinic presentation is—especially how clearly you highlight your cosmetic and family care treatments.
+
+I noticed that while the visual layout looks sharp, prospective patients browsing on mobile still have to call during office hours or fill out a generic contact email rather than booking an appointment slot or completing a quick patient intake directly online.
+
+At Devacia, we help practices turn existing traffic into booked appointments without losing the look they've already built. For Northstar Dental Studio, I'd love to explore adding:
+
+- Frictionless 24/7 online appointment scheduling integrated into your treatment pages.
+- Interactive treatment & FAQ guides tailored for fast mobile browsing.
+- Automated new-patient intake & callback workflows so after-hours inquiries never slip.
+- Local search & Google Maps SEO to capture more patients searching for dental care nearby.
+
+I'd love to share a couple of quick ideas for how we could approach this. Would you be open to a brief conversation?
+
+Best regards,
+
+Laraib Asjad
+Founder & Technical Architect
+Devacia — Digital Growth Partner
+https://www.devacia.com/
 
 STRICT RULES:
-1. NEVER invent details! Only cite facts, copy, nav items, or UI observations ACTUALLY present in the screenshots or crawled pages. Never repeat cookie-cutter phrasing verbatim when details differ — sound like Laraib personally looked at their site.
-2. Adapt every observation and the bullet points to the exact industry (${industryLabel}) and what the site already has vs lacks (for example, if they already have ChowNow/Toast online ordering in the screenshots or crawl, acknowledge it and focus on reservations, catering, PDF menus, and mobile UX!).
+1. NEVER invent details! Only cite facts, copy, nav items, or UI observations ACTUALLY present in the screenshots or crawled pages. Never repeat cookie-cutter phrases when specifics differ — sound like Laraib personally audited their business.
+2. NEVER output generic placeholders. Adapt every bullet and insight to the exact industry (${industryLabel}) and what the site already has vs lacks.
 3. Zero AI clichés ("I hope this finds you well", "digital landscape", "synergy", "elevate your brand").
 4. Never mention internal system terms like "4 key pages", "OSM", or "crawled metadata".
 5. Keep the exact signature:
@@ -446,7 +487,7 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
 
   // 2. Crawl main up-to-4 pages if we don't have fresh multi-page audit data yet
   if (resolvedUrl && (forceCrawl || capturedPages.length === 0 || !siteAudit)) {
-    const crawl = await crawlWebsiteMainPages(resolvedUrl, { timeoutMs: 3600, maxPages: 4 });
+    const crawl = await crawlWebsiteMainPages(resolvedUrl, { timeoutMs: 6500, maxPages: 4 });
     if (crawl.reachable) {
       resolvedUrl = crawl.finalUrl || resolvedUrl;
       resolvedReachable = true;
@@ -455,7 +496,16 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
       discoveredSocials = crawl.socials || null;
       discoveredEmails = crawl.emails || [];
     } else if (capturedPages.length === 0) {
-      resolvedReachable = false;
+      const isHardDead = crawl.status === 404 || crawl.status === 410;
+      if (isHardDead) {
+        resolvedReachable = false;
+      } else if (inputLead.website_status === 'has_website') {
+        // Keep known live site status on transient HTML timeout so screenshots still capture
+        resolvedReachable = true;
+        capturedPages = [{ url: resolvedUrl, label: 'Homepage' }];
+      } else {
+        resolvedReachable = false;
+      }
     }
   }
 
@@ -483,32 +533,51 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     imageParts.length > 0
   );
 
-  // 4. Route through OpenRouter DeepSeek V4.1 / V4 Multimodal Vision when OPENROUTER_API_KEY is set
+  // 4. Route through OpenRouter Multimodal Vision (fast single pass: Qwen3-VL / DeepSeek V4.1 Flash)
   const openRouterKey = String(payload.openRouterApiKey || getEnvVar('OPENROUTER_API_KEY') || '').trim();
   const groqKey = String(payload.groqApiKey || getEnvVar('GROQ_API_KEY') || '').trim();
   const geminiKey = String(payload.geminiApiKey || getEnvVar('GEMINI_API_KEY') || '').trim();
 
   if ((preferredProvider === 'openrouter' || preferredProvider === 'auto' || !geminiKey) && openRouterKey) {
     const requestedModel = payload.model || getEnvVar('OPENROUTER_MODEL');
+    const orHeaders = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${openRouterKey}`,
+      'HTTP-Referer': 'https://www.devacia.com/',
+      'X-Title': 'Devacia SignalOS',
+    };
+
+    const parseOpenRouterJson = (data) => {
+      const rawText = String(data?.choices?.[0]?.message?.content || '')
+        .replace(/^```json\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+      const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+      return JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+    };
+
+    // Keep fast Qwen3-VL Vision first (3-8s) alongside DeepSeek V4.1 Flash Vision so requests finish well inside serverless timeouts
     const openRouterModels = Array.from(
       new Set(
         [
-          requestedModel,
+          requestedModel || 'deepseek/deepseek-v4.1-flash',
           'deepseek/deepseek-v4.1-flash',
-          'deepseek/deepseek-v4-flash-vision-exp',
           'qwen/qwen3-vl-30b-a3b-instruct',
         ].filter(Boolean)
       )
     );
 
+    // Limit Vision payload to up to 3 compact images so inference completes fast
+    const visionImgs = imageParts.slice(0, 3);
+
     for (const orModel of openRouterModels) {
       try {
         const supportsVision = /vision|v4\.1-flash|flash-latest|vl/i.test(orModel);
         const contentParts =
-          supportsVision && imageParts.length > 0
+          supportsVision && visionImgs.length > 0
             ? [
                 { type: 'text', text: `${systemPrompt}\n\n${userPrompt}` },
-                ...imageParts.map((img) => ({
+                ...visionImgs.map((img) => ({
                   type: 'image_url',
                   image_url: { url: `data:${img.mimeType};base64,${img.data}` },
                 })),
@@ -517,25 +586,18 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
 
         const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${openRouterKey}`,
-            'HTTP-Referer': 'https://www.devacia.com/',
-            'X-Title': 'Devacia SignalOS',
-          },
+          headers: orHeaders,
           body: JSON.stringify({
             model: orModel,
-            messages: [{ role: 'user', content: contentParts }],
-            response_format: { type: 'json_object' },
+            max_tokens: 2500,
             temperature: 0.35,
+            response_format: { type: 'json_object' },
+            messages: [{ role: 'user', content: contentParts }],
           }),
           signal: AbortSignal.timeout(18000),
         });
         if (orRes.ok) {
-          const data = await orRes.json();
-          const rawText = String(data?.choices?.[0]?.message?.content || '').trim();
-          const jsonMatch = rawText.match(/\{[\s\S]*\}/);
-          const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
+          const parsed = parseOpenRouterJson(await orRes.json());
           if (parsed?.email_body) {
             return {
               success: true,
@@ -547,7 +609,7 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
                 : siteAudit?.key_observations || [],
               generated_via: 'openrouter_vision',
               model_name: orModel,
-              screenshots_analyzed: supportsVision ? imageParts.length : 0,
+              screenshots_analyzed: supportsVision ? visionImgs.length : 0,
               captured_pages: capturedPages,
               site_audit: siteAudit,
               website_url: resolvedUrl,
