@@ -270,9 +270,9 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
         </div>
       )}
 
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
         {/* Top Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+        <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
@@ -332,53 +332,53 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-1 px-5 border-b border-slate-200 bg-white text-xs font-semibold overflow-x-auto">
+        <div className="shrink-0 flex items-center gap-2 px-5 py-1.5 border-b border-slate-200 bg-white text-[13px] sm:text-sm font-semibold overflow-x-auto">
           <button
             onClick={() => setActiveTab('pitch')}
-            className={`py-3 px-3 border-b-2 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+            className={`py-3 px-4 rounded-t-lg border-b-2 flex items-center gap-2 transition whitespace-nowrap cursor-pointer ${
               activeTab === 'pitch'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
+                ? 'border-blue-600 bg-blue-50/70 text-blue-700'
+                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>AI SDR Pitch & Multi-Email Dispatch</span>
+            <Sparkles className="w-4 h-4" />
+            <span>AI SDR Pitch &amp; Multi-Email Dispatch</span>
           </button>
           <button
             onClick={() => setActiveTab('screenshots')}
-            className={`py-3 px-3 border-b-2 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+            className={`py-3 px-4 rounded-t-lg border-b-2 flex items-center gap-2 transition whitespace-nowrap cursor-pointer ${
               activeTab === 'screenshots'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
+                ? 'border-blue-600 bg-blue-50/70 text-blue-700'
+                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <Monitor className="w-3.5 h-3.5" />
-            <span>Website Screenshot Audit (Desktop & Mobile)</span>
+            <Monitor className="w-4 h-4" />
+            <span>Website Screenshot Audit (Desktop &amp; Mobile)</span>
           </button>
           <button
             onClick={() => setActiveTab('crawled_emails')}
-            className={`py-3 px-3 border-b-2 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+            className={`py-3 px-4 rounded-t-lg border-b-2 flex items-center gap-2 transition whitespace-nowrap cursor-pointer ${
               activeTab === 'crawled_emails'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
+                ? 'border-blue-600 bg-blue-50/70 text-blue-700'
+                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <Mail className="w-3.5 h-3.5" />
+            <Mail className="w-4 h-4" />
             <span>Crawled Emails ({crawledList.length})</span>
-            <span className="ml-1 px-1.5 py-0.2 rounded text-[10px] bg-blue-100 text-blue-700">
+            <span className="ml-1 px-2 py-0.5 rounded-full text-[11px] bg-blue-100 text-blue-700">
               {selectedEmails.length} active
             </span>
           </button>
           <button
             onClick={() => setActiveTab('contacts')}
-            className={`py-3 px-3 border-b-2 flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+            className={`py-3 px-4 rounded-t-lg border-b-2 flex items-center gap-2 transition whitespace-nowrap cursor-pointer ${
               activeTab === 'contacts'
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-900'
+                ? 'border-blue-600 bg-blue-50/70 text-blue-700'
+                : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
             }`}
           >
-            <Phone className="w-3.5 h-3.5" />
-            <span>Phones & Social Profiles</span>
+            <Phone className="w-4 h-4" />
+            <span>Phones &amp; Social Profiles</span>
           </button>
         </div>
 
