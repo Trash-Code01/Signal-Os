@@ -331,6 +331,43 @@ export default function LeadDetailPage() {
             );
           })()}
 
+          {/* Sitemap & Conversion Summary */}
+          {lead.site_audit && (
+            lead.site_audit.sitemap_found !== undefined ||
+            (lead.site_audit.important_pages_present && lead.site_audit.important_pages_present.length > 0) ||
+            (lead.site_audit.important_pages_missing && lead.site_audit.important_pages_missing.length > 0) ||
+            lead.site_audit.doctor_page_has_booking_cta !== undefined
+          ) && (
+            <div className="pt-3 border-t border-slate-100 space-y-1.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900">Sitemap &amp; Page Coverage:</span>
+                <span className="font-mono text-slate-500">
+                  {lead.site_audit.sitemap_found
+                    ? `${lead.site_audit.sitemap_total_urls || lead.site_audit.pages_crawled || 0} URL(s) in sitemap`
+                    : `No XML sitemap • ${lead.site_audit.pages_crawled || 0} crawled`}
+                </span>
+              </div>
+              {lead.site_audit.important_pages_present && lead.site_audit.important_pages_present.length > 0 && (
+                <p className="text-emerald-700">
+                  <span className="font-semibold">Found:</span> {lead.site_audit.important_pages_present.join(', ')}
+                </p>
+              )}
+              {lead.site_audit.important_pages_missing && lead.site_audit.important_pages_missing.length > 0 && (
+                <p className="text-amber-700">
+                  <span className="font-semibold">Missing:</span> {lead.site_audit.important_pages_missing.join(', ')}
+                </p>
+              )}
+              {lead.site_audit.doctor_page_has_booking_cta !== undefined && (
+                <p className={lead.site_audit.doctor_page_has_booking_cta ? 'text-emerald-700' : 'text-red-600'}>
+                  <span className="font-semibold">Doctor/Team CTA:</span>{' '}
+                  {lead.site_audit.doctor_page_has_booking_cta
+                    ? 'Booking button detected'
+                    : 'No Book Appointment CTA detected'}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Audit Diagnostic Observations */}
           <div className="pt-3 border-t border-slate-100 space-y-2">
             <span className="text-xs font-semibold text-slate-900 block">

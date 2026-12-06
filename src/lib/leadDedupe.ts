@@ -1,4 +1,5 @@
 import type { Campaign, Lead, TargetCountry, WebsiteBranch } from '../types';
+import { INDUSTRY_STACKS } from './constants';
 import { getLiveScreenshotCandidates } from './leadHelpers';
 
 export function normalizeCompanyName(name?: string | null): string {
@@ -221,10 +222,7 @@ export function mapDiscoveredBusinessesToLeads(
     const domainHost = normalizeDomain(item.website_url);
     const emailPool = Array.from(
       new Set(
-        [
-          ...(item.emails || []),
-          ...(hasLiveSite && domainHost ? [`info@${domainHost}`] : []),
-        ]
+        [...(item.emails || [])]
           .map((e) => String(e || '').trim().toLowerCase())
           .filter((e) => e.includes('@'))
       )
@@ -245,11 +243,14 @@ export function mapDiscoveredBusinessesToLeads(
       .filter((s) => Boolean(s?.url))
       .map((s) => ({ platform: s.platform, url: s.url, verified: true }));
 
+    const placeLabel = [cleanName, item.address || cityName, campaign.country]
+      .filter(Boolean)
+      .join(', ');
     const mapsUrl =
       item.maps_url ||
-      `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-        `${cleanName} ${item.address || cityName} ${campaign.country}`
-      )}`;
+      (item.lat != null && item.lon != null && !Number.isNaN(Number(item.lat)) && !Number.isNaN(Number(item.lon))
+        ? `https://www.google.com/maps/place/${encodeURIComponent(placeLabel)}/@${Number(item.lat).toFixed(6)},${Number(item.lon).toFixed(6)},17z`
+        : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(placeLabel)}`);
 
     if (!verifiedSocials.some((s) => /maps/i.test(s.platform))) {
       verifiedSocials.push({ platform: 'Google Maps', url: mapsUrl, verified: true });
@@ -258,6 +259,17 @@ export function mapDiscoveredBusinessesToLeads(
     const leadId = campaign.id + index + 1;
     const score = Math.min(97, Math.max(campaign.min_score || 72, 78 + ((index * 3) % 19)));
     const grade: 'A+' | 'A' | 'B' = score >= 90 ? 'A+' : score >= 78 ? 'A' : 'B';
+
+    const matchedStack = INDUSTRY_STACKS.find(
+      (s) => s.id === (campaign.industry_stack_id || campaign.industry)
+    );
+    const industryOffer =
+      campaign.sub_industry && /dent/i.test(campaign.sub_industry)
+        ? 'Modern Dental Website + Online Patient Appointment & Doctor Consultation Booking'
+        : matchedStack?.devacia_offer ||
+          (hasLiveSite
+            ? 'Modern Responsive Website Upgrade + Industry-Specific Booking Flow'
+            : 'Turnkey Digital Storefront & Online Booking Portal');
 
     const candidate: Lead = {
       id: leadId,
@@ -295,9 +307,7 @@ export function mapDiscoveredBusinessesToLeads(
         ? item.site_audit?.key_observations?.[0] ||
           'Static UI/UX layout and mobile conversion friction across key pages.'
         : 'No verified website on file; relies on maps/local directory visibility.',
-      recommended_offer: hasLiveSite
-        ? 'Modern Responsive Website Upgrade + Interactive Lead & Booking Flow'
-        : 'Turnkey Digital Storefront & Online Booking Portal',
+      recommended_offer: industryOffer,
       outreach_angle: hasLiveSite
         ? `Captured ${item.captured_pages?.length || 1} page(s) of ${cleanName}'s live site (${domainHost}) for visual & conversion audit.`
         : `${cleanName} appears in ${cityName} maps without a dedicated conversion-ready web funnel.`,

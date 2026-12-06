@@ -1,3 +1,10 @@
+import {
+  buildAccurateGoogleMapsUrl,
+  getIndustryProfile,
+  matchesTargetIndustry,
+} from './industryProfiles.mjs';
+import { filterVerifiedEmails } from './emailVerifier.mjs';
+
 const COUNTRY_CODES = {
   India: 'IN',
   USA: 'US',
@@ -225,7 +232,7 @@ export function extractWebsiteFromOsmTags(tags = {}) {
   if (textFields) {
     const urlMatches =
       textFields.match(/(?:https?:\/\/|www\.)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:\/[^\s"'<>)]*)?/gi) ||
-      textFields.match(/\b[a-zA-Z0-9-]+\.(?:com|net|org|wine|co|io|biz|us|uk|in|au|restaurant|cafe|grill|pizza|menu)\b(?:\/[^\s"'<>)]*)?/gi) ||
+      textFields.match(/\b[a-zA-Z0-9-]+\.(?:com|net|org|wine|co|io|biz|us|uk|in|au|dental|clinic|health|care|restaurant|cafe)\b(?:\/[^\s"'<>)]*)?/gi) ||
       [];
     for (const raw of urlMatches) {
       const normalized = normalizeHttpUrl(raw);
@@ -251,8 +258,22 @@ function decodeHtmlEntities(str = '') {
     .trim();
 }
 
-function extractPageSignals(html = '', pageUrl = '') {
+function extractCtaButtons(html = '') {
+  const ctas = new Set();
+  const matches = html.matchAll(/<(?:a|button)[^>]*>([\s\S]*?)<\/(?:a|button)>/gi);
+  for (const m of matches) {
+    const text = decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' '));
+    if (!text || text.length < 3 || text.length > 65) continue;
+    if (/book|appoint|consult|schedule|reserve|order|quote|estimate|rfq|call|contact|trial|inquire|get\s+started|new\s+patient|menu|services/i.test(text)) {
+      ctas.add(text);
+    }
+  }
+  return Array.from(ctas).slice(0, 20);
+}
+
+function extractPageSignals(html = '', pageUrl = '', profile = null) {
   const cleanHtml = String(html || '');
+  const resolvedProfile = profile || getIndustryProfile();
   const title = decodeHtmlEntities(cleanHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
   const metaDesc = decodeHtmlEntities(
     cleanHtml.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i)?.[1] ||
@@ -262,7 +283,7 @@ function extractPageSignals(html = '', pageUrl = '') {
   const headings = [...cleanHtml.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)]
     .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' ')))
     .filter((h) => h.length > 2 && h.length < 140)
-    .slice(0, 8);
+    .slice(0, 10);
 
   const visibleText = decodeHtmlEntities(
     cleanHtml
@@ -273,9 +294,11 @@ function extractPageSignals(html = '', pageUrl = '') {
       .replace(/<[^>]+>/g, ' ')
   );
 
-  const excerpt = visibleText.slice(0, 1400);
+  const excerpt = visibleText.slice(0, 1600);
   const lowerHtml = cleanHtml.toLowerCase();
   const lowerText = visibleText.toLowerCase();
+  const ctaButtons = extractCtaButtons(cleanHtml);
+  const ctaBlob = `${ctaButtons.join(' ')} ${lowerText} ${lowerHtml}`;
 
   const pdfUrls = Array.from(
     new Set(
@@ -290,7 +313,8 @@ function extractPageSignals(html = '', pageUrl = '') {
   ).slice(0, 6);
 
   const hasViewportMeta = /<meta[^>]+name=["']viewport["']/i.test(cleanHtml);
-  const hasContactForm = /<form[\s>]/i.test(cleanHtml) && !/search/i.test(cleanHtml.match(/<form[\s\S]{0,120}>/i)?.[0] || '');
+  const hasContactForm =
+    /<form[\s>]/i.test(cleanHtml) && !/search/i.test(cleanHtml.match(/<form[\s\S]{0,120}>/i)?.[0] || '');
 
   let cms = 'Custom / HTML';
   if (/wixstatic\.com|wixsite|x-wix-/i.test(lowerHtml)) cms = 'Wix';
@@ -304,22 +328,40 @@ function extractPageSignals(html = '', pageUrl = '') {
 
   const hasReservationSystem =
     /opentable\.com|resy\.com|exploretock\.com|sevenrooms\.com|yelp\.com\/reservations|tableagent|toasttab\.com\/reserve|reserve a table|book a table|make a reservation/i.test(
-      `${lowerHtml} ${lowerText}`
+      ctaBlob
     );
   const hasOnlineOrdering =
     /order\.toasttab|toasttab\.com|chownow\.com|orderport\.net|clover\.com\/online-ordering|squareup\.com\/store|slicelife\.com|olo\.com|order online|add to cart/i.test(
-      `${lowerHtml} ${lowerText}`
+      ctaBlob
     );
   const hasCatering = /catering|private events|private dining|banquet inquiry|book catering/i.test(lowerText);
-  const hasQuoteCalculator = /instant quote|get a quote|request a quote|quote calculator|estimate calculator|rfq/i.test(
+  const hasQuoteCalculator = /instant quote|get a quote|request a quote|quote calculator|estimate calculator|rfq|free estimate|free inspection/i.test(
     lowerText
   );
+  const hasAppointmentBooking =
+    resolvedProfile.ctaPatterns.some((re) => re.test(ctaBlob)) ||
+    /book\s+(?:an?\s+)?(?:appointment|consult(?:ation)?)|schedule\s+(?:an?\s+)?(?:appointment|consult(?:ation)?)|request\s+(?:an?\s+)?appointment/i.test(
+      ctaButtons.join(' ')
+    );
+  const hasServicesShowcase =
+    /services|treatments|procedures|cosmetic|implants|orthodont|capabilities|solutions|packages|menu/i.test(
+      `${headings.join(' ')} ${pageUrl}`
+    );
+
+  const isDoctorOrTeamPage = /doctor|dentist|provider|practitioner|team|staff|about|physician|meet-/i.test(
+    `${pageUrl} ${title} ${headings.join(' ')}`
+  );
+  const pageHasBookingButton =
+    ctaButtons.some((btn) =>
+      /book|appoint|consult|schedule|request\s+visit|reserve|quote|estimate|trial/i.test(btn)
+    ) || hasAppointmentBooking;
 
   return {
     title,
     metaDesc,
     headings,
     excerpt,
+    ctaButtons,
     pdfUrls,
     hasViewportMeta,
     hasContactForm,
@@ -328,14 +370,24 @@ function extractPageSignals(html = '', pageUrl = '') {
     hasOnlineOrdering,
     hasCatering,
     hasQuoteCalculator,
+    hasAppointmentBooking,
+    hasServicesShowcase,
+    isDoctorOrTeamPage,
+    pageHasBookingButton,
   };
 }
 
 function classifyPageLabel(urlStr = '', anchorText = '') {
   const combined = `${urlStr} ${anchorText}`.toLowerCase();
-  if (/about|story|history|heritage|family|team|who-we-are/i.test(combined)) return 'About / Story';
-  if (/menu|food|drink|wine|beer|catalog|product|service|treatment|solution/i.test(combined)) return 'Menu / Offerings';
-  if (/reserv|book|table|appoint|schedule|order|shop|store/i.test(combined)) return 'Booking / Order';
+  if (/doctor|dentist|provider|practitioner|team|staff|about|story|history|family/i.test(combined)) {
+    return /doctor|dentist|provider|practitioner/i.test(combined) ? 'Doctors / Team' : 'About / Team';
+  }
+  if (/menu|food|drink|wine|beer|catalog|product|service|treatment|procedure|solution/i.test(combined)) {
+    return /treatment|procedure|service/i.test(combined) ? 'Services / Treatments' : 'Offerings / Menu';
+  }
+  if (/reserv|book|table|appoint|consult|schedule|order|shop|store|rfq|quote|estimate/i.test(combined)) {
+    return /appoint|consult/i.test(combined) ? 'Book Appointment' : 'Booking / Inquiry';
+  }
   if (/cater|event|private|party|banquet/i.test(combined)) return 'Catering / Events';
   if (/contact|location|hours|visit|find-us/i.test(combined)) return 'Contact & Hours';
   return anchorText ? anchorText.slice(0, 28) : 'Subpage';
@@ -374,14 +426,15 @@ function extractMainInternalLinks(html = '', baseUrl = '') {
     const text = decodeHtmlEntities(m[2].replace(/<[^>]+>/g, ' '));
     const combo = `${resolved.pathname} ${text}`.toLowerCase();
 
+    if (/privacy|terms|cookie|accessibility|cart|login|wp-login|feed|sitemap/i.test(combo)) continue;
+
     let priority = 10;
-    if (/about|story|history|family/i.test(combo)) priority = 100;
-    else if (/menu|food|service|product|catalog|wine|offer/i.test(combo)) priority = 95;
-    else if (/reserv|book|order|cater|event|quote|appoint/i.test(combo)) priority = 90;
+    if (/\/blog\/|\/news\/|\/article\/|\/tag\/|\/category\//i.test(resolved.pathname)) priority = 2;
+    else if (/doctor|dentist|provider|team|staff|about|story|history/i.test(combo)) priority = 100;
+    else if (/service|treatment|procedure|menu|food|product|catalog|offer|capabilit/i.test(combo)) priority = 95;
+    else if (/book|appoint|consult|schedule|reserv|order|cater|event|quote|rfq/i.test(combo)) priority = 92;
     else if (/contact|location|hours/i.test(combo)) priority = 80;
     else if (resolved.pathname.split('/').filter(Boolean).length <= 2) priority = 40;
-
-    if (/privacy|terms|cookie|accessibility|cart|login|wp-login|feed|sitemap/i.test(combo)) continue;
 
     candidates.push({
       url: resolved.toString(),
@@ -391,7 +444,136 @@ function extractMainInternalLinks(html = '', baseUrl = '') {
   }
 
   candidates.sort((a, b) => b.priority - a.priority);
-  return candidates.slice(0, 3);
+  return candidates.slice(0, 6);
+}
+
+function parseSitemapXmlUrls(xmlText = '') {
+  const pageUrls = [];
+  const childSitemaps = [];
+  if (!xmlText || !xmlText.includes('<')) return { pageUrls, childSitemaps };
+
+  const isIndex = /<sitemapindex[\s>]/i.test(xmlText);
+  const locMatches = [...xmlText.matchAll(/<loc>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*<\/loc>|<loc>\s*(https?:\/\/[^<\s]+)\s*<\/loc>/gi)];
+  for (const m of locMatches) {
+    const loc = (m[1] || m[2] || '').trim();
+    if (!loc) continue;
+    if (isIndex && /sitemap/i.test(loc)) {
+      childSitemaps.push(loc);
+    } else if (isIndex) {
+      childSitemaps.push(loc);
+    } else {
+      pageUrls.push(loc);
+    }
+  }
+  return {
+    pageUrls: pageUrls.slice(0, 400),
+    childSitemaps: childSitemaps.slice(0, 3),
+  };
+}
+
+export async function discoverWebsiteSitemap(baseUrl = '', profile = null) {
+  let origin;
+  let baseHost;
+  try {
+    const parsed = new URL(baseUrl);
+    origin = parsed.origin;
+    baseHost = parsed.hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return { sitemap_found: false, sitemap_url: null, sitemap_total_urls: 0, sitemap_urls: [], important_pages_present: [], important_pages_map: [], important_pages_missing: [] };
+  }
+
+  const candidates = [];
+  try {
+    const robotsRes = await fetch(`${origin}/robots.txt`, {
+      headers: BROWSER_HEADERS,
+      signal: AbortSignal.timeout(1800),
+    });
+    if (robotsRes.ok) {
+      const txt = await robotsRes.text();
+      for (const line of txt.split(/\r?\n/)) {
+        const match = line.match(/^sitemap:\s*(https?:\/\/\S+)/i);
+        if (match) candidates.push(match[1].trim());
+      }
+    }
+  } catch {}
+
+  for (const suffix of ['/sitemap.xml', '/sitemap_index.xml']) {
+    const u = `${origin}${suffix}`;
+    if (!candidates.includes(u)) candidates.push(u);
+  }
+
+  const visited = new Set();
+  const discovered = [];
+  const seenUrls = new Set();
+  let sitemapUrl = null;
+  const queue = candidates.slice(0, 3);
+
+  while (queue.length > 0 && visited.size < 4 && discovered.length < 400) {
+    const smUrl = queue.shift();
+    if (!smUrl || visited.has(smUrl)) continue;
+    visited.add(smUrl);
+    try {
+      const res = await fetch(smUrl, {
+        headers: BROWSER_HEADERS,
+        signal: AbortSignal.timeout(2200),
+      });
+      if (!res.ok) continue;
+      const body = (await res.text()).slice(0, 450000);
+      const { pageUrls, childSitemaps } = parseSitemapXmlUrls(body);
+      if (pageUrls.length > 0 || childSitemaps.length > 0) {
+        if (!sitemapUrl) sitemapUrl = res.url || smUrl;
+        for (const child of childSitemaps) {
+          if (!visited.has(child)) queue.push(child);
+        }
+        for (const u of pageUrls) {
+          try {
+            const parsedU = new URL(u);
+            const h = parsedU.hostname.replace(/^www\./, '').toLowerCase();
+            if (h === baseHost && !seenUrls.has(parsedU.href)) {
+              seenUrls.add(parsedU.href);
+              discovered.push(parsedU.href);
+            }
+          } catch {}
+        }
+      }
+    } catch {}
+  }
+
+  const resolvedProfile = profile || getIndustryProfile();
+  const nonBlogUrls = discovered.filter((u) => !/\/blog\/|\/news\/|\/article\/|\/tag\/|\/category\/|hello-world/i.test(u));
+  const importantPresent = [];
+  const importantPresentMap = [];
+  const importantMissing = [];
+  for (const [catName, patterns] of Object.entries(resolvedProfile.importantPageCategories || {})) {
+    const hit = nonBlogUrls.find((u) => {
+      try {
+        const pathAndQuery = new URL(u).pathname.toLowerCase();
+        return patterns.some((p) => pathAndQuery.includes(p));
+      } catch {
+        return patterns.some((p) => u.toLowerCase().includes(p));
+      }
+    });
+    if (hit) {
+      let shortPath = hit;
+      try {
+        shortPath = new URL(hit).pathname || '/';
+      } catch {}
+      importantPresent.push(`${catName} (${shortPath})`);
+      importantPresentMap.push({ section: catName, url: hit });
+    } else {
+      importantMissing.push(catName);
+    }
+  }
+
+  return {
+    sitemap_found: Boolean(sitemapUrl),
+    sitemap_url: sitemapUrl,
+    sitemap_total_urls: discovered.length,
+    sitemap_urls: discovered,
+    important_pages_present: importantPresent,
+    important_pages_map: importantPresentMap,
+    important_pages_missing: importantMissing,
+  };
 }
 
 function buildScreenshotProxyUrl(targetUrl, viewport = 'desktop', fullPage = true) {
@@ -400,15 +582,17 @@ function buildScreenshotProxyUrl(targetUrl, viewport = 'desktop', fullPage = tru
   }`;
 }
 
-export async function findBusinessWebsite(name, city = '') {
+export async function findBusinessWebsite(name, city = '', industryId = '', subIndustry = '') {
   if (!name) return null;
+  const profile = getIndustryProfile(industryId, subIndustry);
   const cleanTokens = String(name)
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length > 2 && !['the', 'and', 'llc', 'inc', 'restaurant', 'bistro', 'bar', 'grill'].includes(w));
+    .filter((w) => w.length > 2 && !['the', 'and', 'llc', 'inc', 'restaurant', 'bistro', 'bar', 'grill', 'dental', 'clinic', 'center', 'services'].includes(w));
 
-  const searchQuery = `"${name}" ${city || ''}`.trim();
+  const industryHint = subIndustry || (profile.id !== 'custom' ? profile.includeKeywords[0] : '');
+  const searchQuery = `"${name}" ${city || ''} ${industryHint || ''}`.trim();
 
   // Check Nominatim /search extratags (includes description/note/website/url) + Bing <cite> in parallel
   const [nomRes, bingHtml] = await Promise.all([
@@ -433,6 +617,12 @@ export async function findBusinessWebsite(name, city = '') {
 
   if (Array.isArray(nomRes)) {
     for (const item of nomRes) {
+      if (industryId && !matchesTargetIndustry(industryId, subIndustry, {
+        name: item?.display_name || '',
+        tags: item?.extratags || {},
+      })) {
+        continue;
+      }
       const extracted = extractWebsiteFromOsmTags(item?.extratags || {});
       if (extracted) return extracted;
     }
@@ -458,23 +648,46 @@ export async function findBusinessWebsite(name, city = '') {
       if (isAggregatorHost(u.hostname)) continue;
       if (/^(r\.|aclick|login|accounts|support|schemas|cdn|static)/i.test(u.hostname)) continue;
       const hostAndPath = `${u.hostname} ${u.pathname}`.toLowerCase();
+      const tokenMatches = cleanTokens.filter((t) => hostAndPath.includes(t));
       const acronym = String(name)
         .split(/\s+/)
         .filter(Boolean)
         .map((w) => w[0]?.toLowerCase() || '')
         .join('');
-      const hasToken =
-        cleanTokens.some((t) => hostAndPath.includes(t)) ||
-        (acronym.length >= 3 && u.hostname.toLowerCase().includes(acronym.slice(0, 3)));
-      if (!hasToken) continue;
+      const hasStrongDomainMatch =
+        cleanTokens.length >= 2
+          ? tokenMatches.length >= 2
+          : tokenMatches.length >= 1 || (acronym.length >= 3 && u.hostname.toLowerCase().includes(acronym.slice(0, 3)));
+      if (!hasStrongDomainMatch && tokenMatches.length === 0) continue;
 
       const probe = await fetch(u.origin, {
         method: 'GET',
         redirect: 'follow',
         headers: BROWSER_HEADERS,
-        signal: AbortSignal.timeout(2200),
+        signal: AbortSignal.timeout(2400),
       });
       if (probe.status < 500 && probe.status !== 404 && probe.status !== 410) {
+        const htmlSample = (await probe.text()).slice(0, 20000);
+        const pageTitle = decodeHtmlEntities(htmlSample.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
+        const pageDesc = decodeHtmlEntities(
+          htmlSample.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i)?.[1] || ''
+        );
+        const siteText = `${u.hostname} ${pageTitle} ${pageDesc}`.toLowerCase();
+        // Verify business identity match (at least 2 name tokens or full distinctive name if short)
+        const siteTokenHits = cleanTokens.filter((t) => siteText.includes(t)).length;
+        if (cleanTokens.length >= 2 && siteTokenHits < 2 && tokenMatches.length < 2) {
+          continue;
+        }
+        if (
+          industryId &&
+          !matchesTargetIndustry(industryId, subIndustry, {
+            name: pageTitle || u.hostname,
+            description: `${pageDesc} ${u.hostname}`,
+            requirePositiveMatch: true,
+          })
+        ) {
+          continue;
+        }
         return probe.url || u.origin;
       }
     } catch {}
@@ -523,11 +736,110 @@ function extractSocialAndContactsFromHtml(html = '') {
       emailMatches.add(em);
     }
   }
+  // Also extract visible email patterns inside HTML body text
+  const textWithoutScripts = cleanHtml
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ');
+  const textEmailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
+  while ((m = textEmailRegex.exec(textWithoutScripts)) !== null) {
+    const em = m[0].toLowerCase();
+    if (!/\.(png|jpg|jpeg|svg|webp|gif|css|js)$/i.test(em) && !em.includes('example.com')) {
+      emailMatches.add(em);
+    }
+  }
 
   return {
     socials: { instagram, facebook, linkedin, twitter },
-    emails: Array.from(emailMatches).slice(0, 5),
+    emails: Array.from(emailMatches).slice(0, 8),
   };
+}
+
+function buildIndustryObservations({
+  profile,
+  sitemapInfo,
+  homeSignals,
+  allPdfs,
+  hasReservationSystem,
+  hasOnlineOrdering,
+  hasCatering,
+  hasQuoteCalculator,
+  hasAppointmentBooking,
+  hasServicesShowcase,
+  doctorPagesMissingBooking,
+  doctorPagesWithBooking,
+}) {
+  const obs = [];
+  const isRestaurant = profile.id === 'restaurants_dining';
+  const isMedical = profile.id === 'clinics_healthcare';
+  const isTrades = profile.id === 'hvac_contractors' || profile.id === 'roofing_solar';
+  const isB2b = profile.id === 'b2b_manufacturing';
+
+  if (sitemapInfo.sitemap_found) {
+    const presentCount = sitemapInfo.important_pages_present.length;
+    const missing = sitemapInfo.important_pages_missing;
+    obs.push(
+      missing.length > 0
+        ? `Sitemap scan found ${sitemapInfo.sitemap_total_urls} total pages (${presentCount} core sections present; missing: ${missing.join(', ')})`
+        : `Sitemap scan mapped ${sitemapInfo.sitemap_total_urls} total pages with core ${profile.label.toLowerCase()} sections present`
+    );
+  }
+
+  if (allPdfs.size > 0) {
+    obs.push(
+      `Relies on downloadable PDF files (${allPdfs.size} PDF link${allPdfs.size > 1 ? 's' : ''}) instead of interactive mobile pages`
+    );
+  }
+
+  if (isMedical) {
+    if (doctorPagesMissingBooking.length > 0) {
+      obs.push(
+        `Doctor / team page (${doctorPagesMissingBooking[0]}) does not display a visible "Book an Appointment" or consultation button`
+      );
+    } else if (doctorPagesWithBooking.length > 0) {
+      obs.push(`Doctor / team page includes an appointment booking CTA (${doctorPagesWithBooking[0]})`);
+    }
+    if (!hasAppointmentBooking) {
+      obs.push('No direct "Book an Appointment" or online consultation scheduling flow detected across main pages');
+    }
+    if (!hasServicesShowcase) {
+      obs.push('Dental / clinical services & treatments are not clearly structured in primary navigation');
+    }
+  } else if (isRestaurant) {
+    if (!hasReservationSystem) obs.push('No direct table reservation flow (OpenTable/Resy/on-site booking) detected');
+    if (!hasOnlineOrdering) obs.push('No streamlined self-serve online ordering flow detected');
+    if (!hasCatering) obs.push('No dedicated interactive catering or private-dining inquiry funnel found');
+  } else if (isTrades) {
+    if (!hasQuoteCalculator && !hasAppointmentBooking) {
+      obs.push(`No instant ${profile.primaryBookingTerms[0]} or automated estimate request flow detected`);
+    }
+    if (!hasServicesShowcase) {
+      obs.push(`Core ${profile.label.toLowerCase()} service pages are thin or missing from navigation`);
+    }
+  } else if (isB2b) {
+    if (!hasQuoteCalculator) {
+      obs.push('No interactive RFQ / technical specification inquiry flow detected');
+    }
+    if (!hasServicesShowcase) {
+      obs.push('Capabilities or product catalog pages are not prominently structured for mobile buyers');
+    }
+  } else {
+    if (!hasAppointmentBooking && !hasQuoteCalculator) {
+      obs.push(`No streamlined "${profile.primaryBookingTerms[0]}" or interactive lead-capture flow detected`);
+    }
+    if (!hasServicesShowcase) {
+      obs.push(`Key ${profile.label.toLowerCase()} offerings are not clearly organized across dedicated pages`);
+    }
+  }
+
+  if (!hasViewportMetaSafe(homeSignals)) {
+    obs.push('Missing responsive mobile viewport optimization');
+  }
+
+  if (obs.length === 0) {
+    obs.push(`Built on ${homeSignals.cms}; visual layout & mobile conversion funnel can be modernized for ${profile.label.toLowerCase()}`);
+  }
+  return obs;
 }
 
 export async function crawlWebsiteMainPages(rawUrl, options = {}) {
@@ -536,8 +848,9 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
     return { reachable: false, error: 'Invalid URL format', captured_pages: [] };
   }
 
-  const timeoutMs = Number(options.timeoutMs || 3200);
-  const maxPages = Math.min(Math.max(1, Number(options.maxPages || 4)), 4);
+  const profile = getIndustryProfile(options.industry || options.industry_stack_id || '', options.sub_industry || '');
+  const timeoutMs = Number(options.timeoutMs || 3400);
+  const maxPages = Math.min(Math.max(1, Number(options.maxPages || 6)), 8);
 
   const fetchHtml = async (url, ms) => {
     try {
@@ -560,7 +873,13 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
     }
   };
 
-  let homeRes = await fetchHtml(normalized, timeoutMs);
+  // Run Homepage fetch + Sitemap scan in parallel for speed!
+  const [firstHomeRes, sitemapInfo] = await Promise.all([
+    fetchHtml(normalized, timeoutMs),
+    discoverWebsiteSitemap(normalized, profile),
+  ]);
+
+  let homeRes = firstHomeRes;
   if (!homeRes.ok && normalized.startsWith('https://')) {
     homeRes = await fetchHtml(normalized.replace(/^https:\/\//i, 'http://'), 2400);
   }
@@ -575,7 +894,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
 
   const finalHomeUrl = homeRes.finalUrl || normalized;
   const homeContacts = extractSocialAndContactsFromHtml(homeRes.html);
-  const homeSignals = extractPageSignals(homeRes.html, finalHomeUrl);
+  const homeSignals = extractPageSignals(homeRes.html, finalHomeUrl, profile);
 
   const capturedPages = [
     {
@@ -584,20 +903,62 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
       title: homeSignals.title,
       headings: homeSignals.headings,
       excerpt: homeSignals.excerpt,
+      cta_buttons: homeSignals.ctaButtons,
+      has_booking_cta: homeSignals.pageHasBookingButton,
       desktop_screenshot_url: buildScreenshotProxyUrl(finalHomeUrl, 'desktop', true),
       mobile_screenshot_url: buildScreenshotProxyUrl(finalHomeUrl, 'mobile', true),
       captured_at: new Date().toISOString(),
     },
   ];
 
-  const subLinks = maxPages > 1 ? extractMainInternalLinks(homeRes.html, finalHomeUrl).slice(0, maxPages - 1) : [];
+  // Combine important sitemap pages + nav internal links (deduplicated)
+  const navLinks = extractMainInternalLinks(homeRes.html, finalHomeUrl);
+  const candidateLinksMap = new Map();
+  const homeNorm = finalHomeUrl.replace(/\/+$/, '');
+
+  for (const item of sitemapInfo.important_pages_map || []) {
+    if (!item?.url) continue;
+    const cleanU = item.url.replace(/\/+$/, '');
+    if (cleanU !== homeNorm && !candidateLinksMap.has(cleanU)) {
+      candidateLinksMap.set(cleanU, {
+        url: item.url,
+        label: classifyPageLabel(item.url, item.section),
+        priority: 98,
+      });
+    }
+  }
+  for (const link of navLinks) {
+    const cleanU = link.url.replace(/\/+$/, '');
+    if (cleanU !== homeNorm && !candidateLinksMap.has(cleanU)) {
+      candidateLinksMap.set(cleanU, link);
+    }
+  }
+
+  const subLinks =
+    maxPages > 1
+      ? Array.from(candidateLinksMap.values())
+          .sort((a, b) => (b.priority || 0) - (a.priority || 0))
+          .slice(0, maxPages - 1)
+      : [];
+
   const allEmails = new Set(homeContacts.emails);
   const mergedSocials = { ...homeContacts.socials };
   const allPdfs = new Set(homeSignals.pdfUrls);
+  const allCtaButtons = new Set(homeSignals.ctaButtons);
+  const doctorPagesMissingBooking = [];
+  const doctorPagesWithBooking = [];
+
+  if (homeSignals.isDoctorOrTeamPage) {
+    if (homeSignals.pageHasBookingButton) doctorPagesWithBooking.push(finalHomeUrl);
+    else doctorPagesMissingBooking.push(finalHomeUrl);
+  }
+
   let hasReservationSystem = homeSignals.hasReservationSystem;
   let hasOnlineOrdering = homeSignals.hasOnlineOrdering;
   let hasCatering = homeSignals.hasCatering;
   let hasQuoteCalculator = homeSignals.hasQuoteCalculator;
+  let hasAppointmentBooking = homeSignals.hasAppointmentBooking;
+  let hasServicesShowcase = homeSignals.hasServicesShowcase;
   let hasContactForm = homeSignals.hasContactForm;
   const storyParts = [];
   if (homeSignals.metaDesc) storyParts.push(homeSignals.metaDesc);
@@ -606,7 +967,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
   if (subLinks.length > 0) {
     const subResults = await Promise.allSettled(
       subLinks.map(async (link) => {
-        const res = await fetchHtml(link.url, 2200);
+        const res = await fetchHtml(link.url, 2400);
         return { link, res };
       })
     );
@@ -615,7 +976,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
       if (r.status !== 'fulfilled' || !r.value.res.ok) continue;
       const { link, res } = r.value;
       const pageUrl = res.finalUrl || link.url;
-      const subSignals = extractPageSignals(res.html, pageUrl);
+      const subSignals = extractPageSignals(res.html, pageUrl, profile);
       const subContacts = extractSocialAndContactsFromHtml(res.html);
 
       subContacts.emails.forEach((e) => allEmails.add(e));
@@ -625,12 +986,21 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
       if (!mergedSocials.twitter && subContacts.socials.twitter) mergedSocials.twitter = subContacts.socials.twitter;
 
       subSignals.pdfUrls.forEach((p) => allPdfs.add(p));
+      subSignals.ctaButtons.forEach((b) => allCtaButtons.add(b));
       if (subSignals.hasReservationSystem) hasReservationSystem = true;
       if (subSignals.hasOnlineOrdering) hasOnlineOrdering = true;
       if (subSignals.hasCatering) hasCatering = true;
       if (subSignals.hasQuoteCalculator) hasQuoteCalculator = true;
+      if (subSignals.hasAppointmentBooking) hasAppointmentBooking = true;
+      if (subSignals.hasServicesShowcase) hasServicesShowcase = true;
       if (subSignals.hasContactForm) hasContactForm = true;
-      if (/about|story|history|family/i.test(`${link.label} ${pageUrl}`) && subSignals.excerpt) {
+
+      if (subSignals.isDoctorOrTeamPage) {
+        if (subSignals.pageHasBookingButton) doctorPagesWithBooking.push(pageUrl);
+        else doctorPagesMissingBooking.push(pageUrl);
+      }
+
+      if (/doctor|dentist|about|story|history|family|team/i.test(`${link.label} ${pageUrl}`) && subSignals.excerpt) {
         storyParts.unshift(`${link.label}: ${subSignals.excerpt.slice(0, 450)}`);
       }
 
@@ -640,6 +1010,8 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
         title: subSignals.title,
         headings: subSignals.headings,
         excerpt: subSignals.excerpt,
+        cta_buttons: subSignals.ctaButtons,
+        has_booking_cta: subSignals.pageHasBookingButton,
         desktop_screenshot_url: buildScreenshotProxyUrl(pageUrl, 'desktop', true),
         mobile_screenshot_url: buildScreenshotProxyUrl(pageUrl, 'mobile', true),
         captured_at: new Date().toISOString(),
@@ -647,20 +1019,30 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
     }
   }
 
-  const keyObservations = [];
-  if (allPdfs.size > 0) keyObservations.push(`Relies on downloadable PDF files (${allPdfs.size} PDF link${allPdfs.size > 1 ? 's' : ''}) instead of an interactive mobile view`);
-  if (!hasReservationSystem && !hasQuoteCalculator) keyObservations.push('No interactive online reservation, instant booking, or quote request flow detected');
-  if (!hasOnlineOrdering) keyObservations.push('No streamlined self-serve online ordering or interactive catalog checkout detected');
-  if (!hasViewportMetaSafe(homeSignals)) keyObservations.push('Missing responsive mobile viewport optimization');
-  if (!hasCatering && /restaurant|bistro|grill|pizza|cafe|dining|catering/i.test(`${homeSignals.title} ${homeSignals.excerpt}`)) {
-    keyObservations.push('No dedicated interactive catering or event inquiry funnel found');
-  }
-  if (keyObservations.length === 0) {
-    keyObservations.push(`Built on ${homeSignals.cms}; visual layout & mobile conversion funnel can be modernized`);
-  }
+  // Verify discovered emails through free DNS MX + Disify deliverability checks
+  const { verified: verifiedEmails, rejected: rejectedEmails } =
+    options.skipEmailVerification === true
+      ? { verified: Array.from(allEmails).slice(0, 8), rejected: [] }
+      : await filterVerifiedEmails(Array.from(allEmails));
+
+  const keyObservations = buildIndustryObservations({
+    profile,
+    sitemapInfo,
+    homeSignals,
+    allPdfs,
+    hasReservationSystem,
+    hasOnlineOrdering,
+    hasCatering,
+    hasQuoteCalculator,
+    hasAppointmentBooking,
+    hasServicesShowcase,
+    doctorPagesMissingBooking,
+    doctorPagesWithBooking,
+  });
 
   const site_audit = {
     cms_platform: homeSignals.cms,
+    industry_label: profile.label,
     has_viewport_meta: homeSignals.hasViewportMeta,
     has_pdf_menus: allPdfs.size > 0,
     pdf_urls: Array.from(allPdfs),
@@ -669,8 +1051,18 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
     has_catering: hasCatering,
     has_quote_form: hasQuoteCalculator,
     has_contact_form: hasContactForm,
+    has_appointment_booking: hasAppointmentBooking,
+    services_clearly_shown: hasServicesShowcase,
+    doctor_page_has_booking_cta:
+      doctorPagesWithBooking.length > 0 ? true : doctorPagesMissingBooking.length > 0 ? false : null,
+    cta_buttons_found: Array.from(allCtaButtons).slice(0, 15),
+    sitemap_found: sitemapInfo.sitemap_found,
+    sitemap_url: sitemapInfo.sitemap_url,
+    sitemap_total_urls: sitemapInfo.sitemap_total_urls,
+    important_pages_present: sitemapInfo.important_pages_present,
+    important_pages_missing: sitemapInfo.important_pages_missing,
     pages_crawled: capturedPages.length,
-    story_highlights: storyParts.join(' | ').slice(0, 900),
+    story_highlights: storyParts.join(' | ').slice(0, 1100),
     page_titles: capturedPages.map((p) => `${p.label}: ${p.title || p.url}`),
     key_observations: keyObservations,
   };
@@ -680,7 +1072,8 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
     status: homeRes.status,
     finalUrl: finalHomeUrl,
     socials: mergedSocials,
-    emails: Array.from(allEmails).slice(0, 8),
+    emails: verifiedEmails.slice(0, 8),
+    rejected_emails: rejectedEmails,
     captured_pages: capturedPages,
     site_audit,
   };
@@ -690,8 +1083,8 @@ function hasViewportMetaSafe(signals) {
   return signals?.hasViewportMeta !== false;
 }
 
-export async function verifyAndCrawlWebsite(rawUrl, timeoutMs = 2800) {
-  return crawlWebsiteMainPages(rawUrl, { timeoutMs, maxPages: 4 });
+export async function verifyAndCrawlWebsite(rawUrl, timeoutMs = 2800, options = {}) {
+  return crawlWebsiteMainPages(rawUrl, { timeoutMs, maxPages: 6, ...options });
 }
 
 export async function discoverLiveBusinesses(params = {}) {
@@ -723,12 +1116,21 @@ export async function discoverLiveBusinesses(params = {}) {
     )
   );
 
-  // Build keyword list (supports both preset stacks and user-entered custom industries)
+  // Build keyword list (sub-industry takes top priority so "Dental" searches dentist/dental clinic first)
   let kwList = [];
+  if (subIndustry) {
+    kwList.push(subIndustry);
+    if (!/clinic|company|service|shop|store/i.test(subIndustry)) {
+      kwList.push(`${subIndustry} clinic`);
+    }
+  }
   if (industryKey !== 'custom' && STACK_KEYWORDS[industryKey]) {
-    kwList = STACK_KEYWORDS[industryKey];
-  } else {
-    const customTerms = (subIndustry || industryKey.replace(/_/g, ' '))
+    for (const kw of STACK_KEYWORDS[industryKey]) {
+      if (!kwList.includes(kw)) kwList.push(kw);
+    }
+  } else if (kwList.length === 0) {
+    const customTerms = industryKey
+      .replace(/_/g, ' ')
       .split(/[,/|]+/)
       .map((t) => t.trim())
       .filter(Boolean);
@@ -782,6 +1184,16 @@ export async function discoverLiveBusinesses(params = {}) {
         continue;
       }
       if (excludeNames.has(String(p.name).trim().toLowerCase())) continue;
+      // Early strict industry filtering on Photon category/name
+      if (
+        !matchesTargetIndustry(industryKey, subIndustry, {
+          name: p.name,
+          osm_key: p.osm_key,
+          osm_value: p.osm_value,
+        })
+      ) {
+        continue;
+      }
       const key = `${p.osm_type}${p.osm_id}`;
       if (!seenOsm.has(key)) {
         seenOsm.add(key);
@@ -851,7 +1263,7 @@ export async function discoverLiveBusinesses(params = {}) {
 
   const primaryCity = targetCities[0] || 'Dallas';
 
-  // Merge Photon + Nominatim records
+  // Merge Photon + Nominatim records and re-verify industry match with full Nominatim tags
   const mergedCandidates = photonFeatures
     .slice(0, maxLookup)
     .map((f) => {
@@ -887,6 +1299,9 @@ export async function discoverLiveBusinesses(params = {}) {
       return {
         osmKey: key,
         name: String(nom?.name || p.name).trim(),
+        osm_key: p.osm_key,
+        osm_value: p.osm_value,
+        tags,
         city: cityVal,
         state: p.state || addr.state || '',
         address: addressStr,
@@ -901,6 +1316,7 @@ export async function discoverLiveBusinesses(params = {}) {
     })
     .filter((c) => {
       if (excludeNames.has(c.name.toLowerCase())) return false;
+      if (!matchesTargetIndustry(industryKey, subIndustry, c)) return false;
       if (c.rawWebsite) {
         try {
           const host = new URL(c.rawWebsite).hostname.replace(/^www\./, '').toLowerCase();
@@ -910,30 +1326,45 @@ export async function discoverLiveBusinesses(params = {}) {
       return true;
     });
 
-  // 2b. Resolve missing websites via live web search before categorizing as no_website
+  // 2b. Resolve missing websites via industry-verified live search before categorizing as no_website
   const missingSiteCandidates = mergedCandidates.filter((c) => !c.rawWebsite).slice(0, 12);
   if (missingSiteCandidates.length > 0) {
     await Promise.allSettled(
       missingSiteCandidates.map(async (c) => {
-        const found = await findBusinessWebsite(c.name, c.city);
+        const found = await findBusinessWebsite(c.name, c.city, industryKey, subIndustry);
         if (found) c.rawWebsite = found;
       })
     );
   }
 
-  // 3. Verify websites & crawl main up-to-4 pages for screenshots + site audit in parallel
+  // 3. Verify websites, scan sitemaps, & crawl key pages in parallel
   const verifyCap = Math.min(Math.max(target + 10, 25), 55);
   const withWebsiteCandidates = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).slice(0, verifyCap);
   const siteChecks = new Map();
 
   await Promise.allSettled(
     withWebsiteCandidates.map(async (c, idx) => {
-      // Deep 4-page crawl for the top batch (within target); fast homepage crawl beyond that so total latency stays low
-      const maxPages = idx < Math.min(target, 30) ? 4 : 1;
-      const check = await crawlWebsiteMainPages(c.rawWebsite, { timeoutMs: 2500, maxPages });
+      const maxPages = idx < Math.min(target, 25) ? 6 : 2;
+      const check = await crawlWebsiteMainPages(c.rawWebsite, {
+        timeoutMs: 2800,
+        maxPages,
+        industry: industryKey,
+        sub_industry: subIndustry,
+        skipEmailVerification: true, // Verify combined candidate emails in one batch below
+      });
       siteChecks.set(c.osmKey, check);
     })
   );
+
+  // Batch-verify all discovered emails (OSM + crawled) through free DNS MX + Disify checks
+  const allCandidateEmails = new Set();
+  for (const c of mergedCandidates) {
+    if (c.email) allCandidateEmails.add(c.email);
+    const check = siteChecks.get(c.osmKey);
+    for (const em of check?.emails || []) allCandidateEmails.add(em);
+  }
+  const { verified: validEmailList } = await filterVerifiedEmails(Array.from(allCandidateEmails));
+  const validEmailSet = new Set(validEmailList);
 
   // Filter & build structured leads
   const enriched = mergedCandidates.map((c) => {
@@ -946,12 +1377,17 @@ export async function discoverLiveBusinesses(params = {}) {
     const tw = check?.socials?.twitter || c.osmSocials.twitter || null;
 
     const emails = Array.from(
-      new Set([c.email, ...(check?.emails || [])].filter((e) => e && e.includes('@')))
+      new Set([c.email, ...(check?.emails || [])].map((e) => String(e || '').trim().toLowerCase()).filter((e) => validEmailSet.has(e)))
     );
 
-    const mapsQuery = c.lat && c.lon
-      ? `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}`
-      : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${c.name} ${c.address} ${country}`)}`;
+    const mapsQuery = buildAccurateGoogleMapsUrl({
+      name: c.name,
+      address: c.address,
+      city: c.city,
+      country,
+      lat: c.lat,
+      lon: c.lon,
+    });
 
     const socialProfiles = [];
     if (li) socialProfiles.push({ platform: 'LinkedIn', url: li });
@@ -974,8 +1410,12 @@ export async function discoverLiveBusinesses(params = {}) {
     };
   });
 
-  // Sort: live verified websites first (unless filter explicitly wants no_website)
+  // Sort: requested city matches + live verified websites first (unless filter explicitly wants no_website)
+  const targetCitySet = new Set(targetCities.map((c) => c.toLowerCase()));
   enriched.sort((a, b) => {
+    const aCityMatch = targetCitySet.has(String(a.city || '').toLowerCase()) ? 1 : 0;
+    const bCityMatch = targetCitySet.has(String(b.city || '').toLowerCase()) ? 1 : 0;
+    if (aCityMatch !== bCityMatch) return bCityMatch - aCityMatch;
     if (websiteFilter === 'no_website') {
       return Number(!b.website_url) - Number(!a.website_url);
     }

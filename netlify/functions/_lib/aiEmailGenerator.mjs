@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { crawlWebsiteMainPages, findBusinessWebsite } from './leadDiscovery.mjs';
 import { captureWebsiteScreenshot } from './screenshot.mjs';
+import { getIndustryProfile } from './industryProfiles.mjs';
 
 const SIGNATURE = `Best regards,
 
@@ -36,108 +37,24 @@ function getEnvVar(key) {
   return val;
 }
 
-function getIndustryBulletBlueprint(industryId = '', subIndustry = '') {
-  const key = `${industryId} ${subIndustry}`.toLowerCase();
-  if (/restaurant|cafe|dining|bistro|pizza|grill|steak|bakery|hospitality/.test(key)) {
-    return [
-      'A visually appealing, fully responsive website that better represents your restaurant and food.',
-      'An interactive menu and streamlined online ordering experience.',
-      'Convenient table reservations and a dedicated catering inquiry system to generate more direct inquiries.',
-      'SEO and local search optimization to improve your restaurant\'s visibility when people search for dining options in your area.',
-    ];
-  }
-  if (/clinic|dental|health|medical|doctor|dermat|ortho|physio/.test(key)) {
-    return [
-      'A modern, trustworthy, mobile-responsive website tailored to prospective patients.',
-      'Interactive treatment guides and clear doctor/clinic credentials above the fold.',
-      'A direct online appointment booking and digital patient intake flow to capture inquiries 24/7.',
-      'Local SEO optimization so patients searching for care in your area find your practice first.',
-    ];
-  }
-  if (/wedding|banquet|event|venue|catering/.test(key)) {
-    return [
-      'A visually rich, responsive showcase highlighting your venue spaces and event experiences.',
-      'Interactive package/capacity explorers replacing static brochures or downloadable PDFs.',
-      'A real-time date availability checker and streamlined private event & catering inquiry workflow.',
-      'Local search optimization to capture high-intent event planners searching in your region.',
-    ];
-  }
-  if (/hvac|roof|solar|plumb|contractor|remodel|construction/.test(key)) {
-    return [
-      'A fast, mobile-first service website built to turn urgent local searches into booked jobs.',
-      'Interactive service-area lookup and an instant estimate / callback request flow.',
-      'Trust-focused project galleries and clear emergency/inspection scheduling options.',
-      'Local SEO architecture to rank ahead of aggregators when homeowners search nearby.',
-    ];
-  }
-  if (/manufact|b2b|industrial|engineering|machin|fabricat/.test(key)) {
-    return [
-      'A structured, high-performance B2B web experience highlighting your technical capabilities.',
-      'Interactive specification tables and digital RFQ / sample request workflows.',
-      'Streamlined mobile navigation so procurement buyers can submit specs without friction.',
-      'Technical and local SEO optimization to attract qualified industrial buyers.',
-    ];
-  }
-  if (/real_estate|property|realtor|realty|apartment/.test(key)) {
-    return [
-      'A modern, mobile-responsive property showcase built around visual clarity and speed.',
-      'Interactive listing filters, floor-plan previews, and neighborhood highlights.',
-      'Direct viewing/consultation scheduling and automated buyer inquiry capture.',
-      'Local search optimization to capture direct organic buyer and investor traffic.',
-    ];
-  }
-  if (/gym|fitness|yoga|pilates|crossfit/.test(key)) {
-    return [
-      'An energetic, mobile-first website showcasing your coaches, programs, and community.',
-      'Interactive class timetables and transparent membership comparison views.',
-      'Seamless 1-click free-trial pass and intro session booking right on mobile.',
-      'Local SEO optimization to turn nearby fitness searches into recurring members.',
-    ];
-  }
-  if (/car|auto|fleet|rental|limo/.test(key)) {
-    return [
-      'A sleek, responsive showcase presenting your vehicles, packages, and service standards.',
-      'Interactive fleet filtering and instant quote / rate calculation on mobile.',
-      'Direct online reservation and corporate account inquiry workflows.',
-      'Local SEO optimization so travelers and corporate clients book with you directly.',
-    ];
-  }
-  if (/ecom|boutique|store|shop|jewelry|fashion|furniture/.test(key)) {
-    return [
-      'A fast, editorial storefront experience designed around mobile shoppers.',
-      'Interactive collection discovery, clear sizing/spec views, and streamlined checkout.',
-      'Custom inquiry and direct customer support flows to lift average order conversion.',
-      'Search and product SEO optimization to drive qualified organic shopping traffic.',
-    ];
-  }
-
-  const label = subIndustry || industryId.replace(/_/g, ' ') || 'business';
-  return [
-    `A visually compelling, fully responsive website tailored to your ${label.toLowerCase()} brand.`,
-    'Interactive service/offering pages replacing static content or hard-to-browse sections on mobile.',
-    'A streamlined online booking, consultation, or direct inquiry workflow to capture more leads.',
-    'SEO and local search optimization to improve visibility when nearby customers search for your services.',
-  ];
-}
-
 function summarizeWhatStandOut(lead, siteAudit, pages = []) {
   const highlights = siteAudit?.story_highlights || '';
   const headings = pages.flatMap((p) => p.headings || []).filter(Boolean);
-  const aboutPage = pages.find((p) => /about|story|history|family/i.test(`${p.label} ${p.url}`));
+  const aboutPage = pages.find((p) => /doctor|dentist|about|story|history|family|team/i.test(`${p.label} ${p.url}`));
 
-  if (/family|heritage|tradition|founded|since \d{4}|story|history|authentic/i.test(highlights)) {
-    return 'I particularly liked how you highlight your brand history and story—there is real character behind what you have built, and your website could do an even better job bringing that experience to life online.';
+  if (/family|heritage|tradition|founded|since \d{4}|story|history|authentic|experience|board[- ]certified/i.test(highlights)) {
+    return 'I particularly liked how you highlight your background and experience—there is real credibility behind what you have built, and your website could do an even better job bringing that trust to life online.';
   }
   if (aboutPage && aboutPage.headings?.[0]) {
-    return `I liked seeing the focus on "${aboutPage.headings[0]}" across your site—there is a lot of authenticity behind the brand, though the site can do a much stronger job bringing that experience to life online.`;
+    return `I liked seeing the focus on "${aboutPage.headings[0]}" across your site—there is real authenticity behind the team, though the site can do a much stronger job converting mobile visitors.`;
   }
   if (headings[0] && headings[0].length > 8 && headings[0].length < 90) {
-    return `I liked the direction of your "${headings[0]}" messaging on the homepage—there's strong brand potential here, and a more modern presentation could showcase your work far more effectively.`;
+    return `I liked the direction of your "${headings[0]}" messaging on the homepage—there's strong brand potential here, and a sharper conversion flow could showcase your services far more effectively.`;
   }
-  return `There's clearly a strong reputation behind ${lead.name} in ${lead.city}, and a sharper digital experience could present your offerings far better online.`;
+  return `There's clearly a strong local reputation behind ${lead.name} in ${lead.city}, and a sharper digital experience could present your offerings far better online.`;
 }
 
-function buildObservedGapParagraph(siteAudit, isRestaurant) {
+function buildObservedGapParagraph(siteAudit, profile) {
   const gaps = [];
   if (siteAudit?.has_pdf_menus) {
     gaps.push('relies on static sections and downloadable PDFs');
@@ -146,13 +63,27 @@ function buildObservedGapParagraph(siteAudit, isRestaurant) {
   }
 
   const missingFeatures = [];
-  if (isRestaurant) {
+  if (profile.id === 'restaurants_dining') {
     if (!siteAudit?.has_online_ordering) missingFeatures.push('interactive menu / online ordering');
     if (!siteAudit?.has_online_reservation) missingFeatures.push('direct table reservations');
     if (!siteAudit?.has_catering) missingFeatures.push('a dedicated catering inquiry flow');
+  } else if (profile.id === 'clinics_healthcare') {
+    if (siteAudit?.doctor_page_has_booking_cta === false) {
+      missingFeatures.push('a visible "Book an Appointment" button on your doctor/team page');
+    } else if (!siteAudit?.has_appointment_booking) {
+      missingFeatures.push('direct online appointment & consultation booking');
+    }
+    if (siteAudit?.services_clearly_shown === false) {
+      missingFeatures.push('clear mobile treatment & service showcases');
+    }
+    if (!siteAudit?.has_viewport_meta) missingFeatures.push('smoother mobile responsiveness');
   } else {
-    if (!siteAudit?.has_online_reservation && !siteAudit?.has_quote_form) {
-      missingFeatures.push('interactive booking or instant inquiry flows');
+    const primaryCta = profile.primaryBookingTerms?.[0] || 'online consultation or inquiry flow';
+    if (!siteAudit?.has_appointment_booking && !siteAudit?.has_quote_form) {
+      missingFeatures.push(`a streamlined "${primaryCta}" flow`);
+    }
+    if (siteAudit?.services_clearly_shown === false) {
+      missingFeatures.push(`clear ${profile.label.toLowerCase()} service pages`);
     }
     if (!siteAudit?.has_viewport_meta) missingFeatures.push('smoother mobile responsiveness');
   }
@@ -162,7 +93,7 @@ function buildObservedGapParagraph(siteAudit, isRestaurant) {
       ? `without ${missingFeatures.slice(0, 2).join(' or ')}`
       : 'with room for much smoother interactive mobile flows';
 
-  return `I noticed during my review that the current website ${gaps.join(' ')}, ${featureNote}. There's a clear opportunity to create something much more engaging, with a modern visual design and a smoother experience for customers browsing on their phones.`;
+  return `I noticed during my review that the current website ${gaps.join(' ')}, ${featureNote}. There's a clear opportunity to create something much more engaging, with a modern visual design and a smoother experience for visitors browsing on their phones.`;
 }
 
 export function buildWebsiteAwareFallbackEmail(lead, capturedPages = [], siteAudit = null, angle = 'screenshot_gap', customInstruction = '') {
@@ -170,30 +101,28 @@ export function buildWebsiteAwareFallbackEmail(lead, capturedPages = [], siteAud
   const greetingName = lead.personal_name && !/team$/i.test(lead.personal_name) ? lead.personal_name : `${companyName} Team`;
   const hasWebsite = Boolean(lead.website_url && lead.website_reachable !== false);
   const isIndia = lead.country === 'India';
-  const bullets = getIndustryBulletBlueprint(lead.industry_stack_id || lead.industry, lead.sub_industry);
-  const isRestaurant = /restaurant|cafe|dining|bistro|pizza|grill|steak|hospitality/i.test(
-    `${lead.industry_stack_id} ${lead.industry} ${lead.sub_industry || ''}`
-  );
+  const profile = getIndustryProfile(lead.industry_stack_id || lead.industry, lead.sub_industry);
+  const bullets = profile.solutionBullets;
 
   let subject = '';
   let email_body = '';
 
   if (hasWebsite) {
     const opener = summarizeWhatStandOut(lead, siteAudit, capturedPages);
-    const gapParagraph = buildObservedGapParagraph(siteAudit, isRestaurant);
+    const gapParagraph = buildObservedGapParagraph(siteAudit, profile);
     const customLine = customInstruction ? `\nSpecific focus worth highlighting: ${customInstruction.trim()}\n` : '';
 
     subject =
       angle === 'concise_executive'
         ? `Quick idea for ${companyName}'s website (${lead.city})`
         : angle === 'conversion_loss'
-        ? `Mobile experience & direct bookings for ${companyName}`
+        ? `Mobile experience & ${profile.primaryBookingTerms?.[0] || 'bookings'} for ${companyName}`
         : `Ideas for ${companyName}'s website experience (${lead.city})`;
 
     if (angle === 'concise_executive') {
       email_body = `Hi ${greetingName},
 
-I spent some time exploring ${companyName}'s website (${lead.website_url}) while researching standout businesses in ${lead.city}. ${opener}
+I spent some time exploring ${companyName}'s website (${lead.website_url}) while researching standout ${profile.label.toLowerCase()} businesses in ${lead.city}. ${opener}
 
 ${gapParagraph}
 
@@ -209,7 +138,7 @@ I recently came across ${companyName} and spent some time exploring your website
 
 ${gapParagraph}
 
-At Devacia, we help businesses build digital experiences that don't just look good but also support business growth.
+At Devacia, we help ${profile.label.toLowerCase()} teams build digital experiences that don't just look good but also drive measurable growth.
 
 For ${companyName}, I'd love to explore a website upgrade that brings together:
 
@@ -218,7 +147,7 @@ For ${companyName}, I'd love to explore a website upgrade that brings together:
 - ${bullets[2]}
 - ${bullets[3]}
 ${customLine}
-The goal is to make ${companyName} easier to discover online, create a stronger first impression, and make it simpler for potential customers to explore your offerings and connect with your team.
+The goal is to make ${companyName} easier to discover online, create a stronger first impression, and make it effortless for prospects to explore your offerings and ${profile.primaryBookingTerms?.[0] || 'connect with your team'}.
 
 I'd love to share a few ideas for how we could approach this. Would you be open to a brief conversation?
 
@@ -228,11 +157,11 @@ ${SIGNATURE}`;
     subject = `Building a direct digital presence for ${companyName} (${lead.city})`;
     email_body = `Hi ${greetingName},
 
-I recently came across ${companyName} in ${lead.city} and noticed your team appears on local maps and directories without an official interactive website listed.
+I recently came across ${companyName} in ${lead.city} and noticed your team appears on local maps without an official interactive website listed.
 
-Customers searching in ${lead.city} rely heavily on their phones to browse offerings, check hours, and submit inquiries before reaching out—and relying purely on directories means missing direct high-intent inquiries.
+Prospects searching in ${lead.city} rely heavily on their phones to review services, verify credentials, and ${profile.primaryBookingTerms?.[0] || 'reach out'}—and relying purely on map directories means losing high-intent inquiries directly to competitors.
 
-At Devacia, we help businesses build digital experiences that don't just look good but also support business growth.
+At Devacia, we help ${profile.label.toLowerCase()} businesses build high-converting digital storefronts that turn local searches into booked pipeline.
 
 For ${companyName}, we could put together:
 
@@ -247,7 +176,7 @@ ${SIGNATURE}`;
   }
 
   const whatsapp_body = isIndia
-    ? `Hi ${greetingName} — Laraib Asjad from Devacia (https://www.devacia.com/). I just reviewed ${companyName}'s online presence in ${lead.city} and noticed a few ways to make mobile inquiries & bookings smoother. May I share a brief breakdown?`
+    ? `Hi ${greetingName} — Laraib Asjad from Devacia (https://www.devacia.com/). I just reviewed ${companyName}'s online presence in ${lead.city} and noticed a few ways to make mobile inquiries & ${profile.primaryBookingTerms?.[0] || 'bookings'} smoother. May I share a brief breakdown?`
     : null;
 
   return {
@@ -272,7 +201,6 @@ async function fetchScreenshotImageParts(capturedPages = []) {
 
   const settled = await Promise.allSettled(
     targets.map(async (t) => {
-      // First try tall/fullPage capture; if over 750KB, fetch compact viewport capture so Vision models respond quickly
       let cap = await captureWebsiteScreenshot(t.url, t.viewport, { fullPage: true });
       if (!cap.ok || !cap.buffer || cap.buffer.length > 750000) {
         const compact = await captureWebsiteScreenshot(t.url, t.viewport, { fullPage: false });
@@ -296,35 +224,24 @@ async function fetchScreenshotImageParts(capturedPages = []) {
 
 const DEVACIA_KNOWLEDGE_BASE = `ABOUT DEVACIA (WHO WE ARE & WHAT WE OFFER):
 - Agency: Devacia — Digital Growth Partner & Web Engineering / Performance Marketing Studio (https://www.devacia.com/), led by Laraib Asjad (Founder & Technical Architect).
-- Core Philosophy: We build custom digital experiences that don't just look modern—they fix conversion leaks, remove mobile friction, and turn local & B2B traffic into direct bookings, reservations, quote requests, and revenue with 100% custom code ownership.
+- Core Philosophy: We build custom digital experiences tailored to each exact industry—fixing conversion leaks, removing mobile friction, ensuring all important industry pages exist, and turning local & B2B traffic into direct bookings, consultations, quote requests, and revenue.
 - Core Capabilities:
   1. Custom Conversion Websites & Zero-SEO-Loss Redesigns (replacing static builders/PDFs without losing search rankings)
   2. Speed & Core Web Vitals Optimization (fast mobile-first UX)
-  3. Conversion Rate Optimization (CRO) & Funnel Leak Repair (interactive booking, RFQ carts, quote calculators, direct ordering, intake forms)
-  4. SEO, Local Search & AI Search / GEO Visibility
-
-INDUSTRY PLAYBOOKS (PICK THE MATCHING VERTICAL OR ADAPT FOR CUSTOM INDUSTRIES):
-- Restaurants, Cafes & Quick-Serve: Interactive mobile digital menus (replacing PDF menus/menu image scans), streamlined direct online ordering (complementing ChowNow/Toast without third-party friction), convenient table reservations, dedicated catering & event inquiry forms, local dining SEO.
-- Private Clinics, Dental, Healthcare & Wellness: Patient-trust showcases (doctor credentials, treatments, insurance clarity), mobile-first treatment pages replacing downloadable PDFs, 24/7 direct online appointment booking & patient intake workflows, local healthcare SEO.
-- B2B Manufacturing, Wholesale & Industrial: Interactive capability & product catalogs (replacing static spec PDFs), tiered pricing or instant RFQ / specification inquiry carts, streamlined mobile procurement UX, technical industrial SEO.
-- HVAC, Plumbing, Roofing, Solar & Home Contractors: High-trust mobile service & emergency dispatch pages, interactive estimate / service-area / inspection booking funnels, project proof galleries, local map-pack SEO.
-- D2C Brands & E-Commerce (incl. Shopify / Etsy-to-Storefront): Fast mobile storefronts, interactive collection/sizing discovery, checkout CRO & custom quote/bulk inquiry flows, product & search SEO.
-- Real Estate Agencies & Developers: Interactive listing explorers, floor-plan & neighborhood showcases, direct viewing/consultation booking with CRM lead routing, regional SEO.
-- Wedding Venues, Banquets, Hotels & Events: Visual venue & capacity galleries (replacing static PDF brochures), interactive date-availability & event/catering package quote funnels, local event SEO.
-- Gyms, Fitness & Wellness Studios: Interactive class schedules & trainer spotlights, clear membership tiers, frictionless 1-click free trial / intro session booking on mobile, local fitness SEO.
-- Car Rental, Chauffeur & Fleet Services: Interactive fleet filtering, instant route/rate calculators, direct vehicle reservation & corporate account inquiry flows, travel & local SEO.
-- Custom / Corporate / Professional Services: Highlight real niche strengths observed on their site, pinpoint static brochures/PDFs or weak lead-intake flows, and propose a mobile-first conversion architecture, interactive booking/inquiry flow, and SEO/GEO visibility.`;
+  3. Conversion Rate Optimization (CRO) & Funnel Leak Repair (appointment/consultation scheduling, RFQ carts, quote calculators, direct ordering, patient/client intake forms)
+  4. SEO, Local Search & AI Search / GEO Visibility`;
 
 function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customInstruction, hasImages) {
   const companyName = lead.name;
-  const industryLabel = lead.sub_industry || lead.industry;
+  const profile = getIndustryProfile(lead.industry_stack_id || lead.industry, lead.sub_industry);
+  const industryLabel = profile.label;
   const hasWebsite = Boolean(lead.website_url && lead.website_reachable !== false);
 
   const pageDigest = capturedPages.length > 0
     ? capturedPages
         .map(
           (p, i) =>
-            `[Page ${i + 1}: ${p.label} — ${p.url}]\nTitle: ${p.title || 'N/A'}\nHeadings: ${(p.headings || []).join(' | ') || 'N/A'}\nCopy Excerpt: ${(p.excerpt || '').slice(0, 750)}`
+            `[Page ${i + 1}: ${p.label} — ${p.url}]\nTitle: ${p.title || 'N/A'}\nHeadings: ${(p.headings || []).join(' | ') || 'N/A'}\nObserved CTA Buttons: ${(p.cta_buttons || []).join(', ') || 'None'}\nCopy Excerpt: ${(p.excerpt || '').slice(0, 900)}`
         )
         .join('\n\n')
     : 'No crawled HTML pages available.';
@@ -332,13 +249,21 @@ function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customIns
   const auditDigest = siteAudit
     ? JSON.stringify(
         {
+          industry_label: siteAudit.industry_label || industryLabel,
           cms_platform: siteAudit.cms_platform,
           has_viewport_meta: siteAudit.has_viewport_meta,
+          sitemap_found: siteAudit.sitemap_found,
+          sitemap_total_urls: siteAudit.sitemap_total_urls,
+          important_pages_present: siteAudit.important_pages_present,
+          important_pages_missing: siteAudit.important_pages_missing,
+          has_appointment_booking: siteAudit.has_appointment_booking,
+          doctor_page_has_booking_cta: siteAudit.doctor_page_has_booking_cta,
+          services_clearly_shown: siteAudit.services_clearly_shown,
+          cta_buttons_found: siteAudit.cta_buttons_found,
           has_pdf_menus: siteAudit.has_pdf_menus,
           pdf_urls: siteAudit.pdf_urls,
           has_online_reservation: siteAudit.has_online_reservation,
           has_online_ordering: siteAudit.has_online_ordering,
-          has_catering: siteAudit.has_catering,
           has_quote_form: siteAudit.has_quote_form,
           has_contact_form: siteAudit.has_contact_form,
           key_observations: siteAudit.key_observations,
@@ -349,83 +274,40 @@ function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customIns
     : 'None';
 
   const systemPrompt = `You are Laraib Asjad, Founder & Technical Architect at Devacia — Digital Growth Partner (https://www.devacia.com/).
-You write warm, deeply researched, human consultative cold outreach emails tailored to the specific business, its live full-page website screenshots, crawled page text, and industry vertical.
+You write warm, deeply researched, human consultative cold outreach emails tailored strictly to the business's exact industry (${industryLabel}), its live website screenshots, full sitemap structure, crawled page text, and conversion UI checks.
 
 ${DEVACIA_KNOWLEDGE_BASE}
 
-SCENARIO DECISION LOGIC (INSPECT THE SCREENSHOTS + CRAWL SIGNALS FIRST TO CLASSIFY):
-- SCENARIO A (Static UI / Dated Design / Downloadable PDFs / Missing Online Ordering, Booking, Reservations, or RFQ):
-  1. Genuine compliment anchored in real details observed on their pages/screenshots (e.g., family story, culinary craft, clinic specialties, manufacturing precision, neighborhood roots).
-  2. Call out clearly what holds the site back today (e.g., static sections, downloadable PDF brochures/menus, tiny menu images, raw email/phone-only workflows) and how that impacts mobile visitors.
-  3. Transition naturally ("At Devacia, we help businesses build digital experiences that don't just look good but also support business growth.") and pitch a tailored 4-bullet upgrade aligned with their EXACT industry (${industryLabel}).
+TARGET INDUSTRY PROFILE (${industryLabel}):
+- Native Conversion Actions for this Vertical: ${profile.primaryBookingTerms.join(', ')}
+- Important Website Sections Expected: ${profile.importantPageLabels.join(', ')}
+- Recommended Offer Focus: ${profile.recommendedOffer}
+- Tailored Value Bullets (adapt specifically to what their site actually lacks vs has):
+  * ${profile.solutionBullets.join('\n  * ')}
+- TERMINOLOGY GUARDRAIL: ${profile.forbiddenNote}
+
+SCENARIO DECISION LOGIC (INSPECT THE SCREENSHOTS + SITEMAP + CRAWL SIGNALS FIRST):
+- SCENARIO A (Static UI / Dated Design / Downloadable PDFs / Missing Important Pages or Primary Conversion CTA):
+  1. Genuine compliment anchored in real details observed on their pages/screenshots (e.g., team/doctor credentials, specialized treatments, craftsmanship, neighborhood roots).
+  2. Call out clearly what holds the site back today using real observations (e.g., missing important sitemap sections like ${(siteAudit?.important_pages_missing || []).join(', ') || 'dedicated service/booking pages'}, doctor/team page lacking a visible "${profile.primaryBookingTerms[0]}" button, downloadable PDFs, or weak mobile UX).
+  3. Transition naturally ("At Devacia, we help ${industryLabel.toLowerCase()} teams build digital experiences that don't just look good but also drive growth.") and pitch a tailored 4-bullet upgrade aligned strictly with ${industryLabel}.
   4. Warm consultative close ("I'd love to share a few ideas for how we could approach this. Would you be open to a brief conversation?").
 
-- SCENARIO B (Strong Modern Visual UI Visible in Screenshots, Missing Direct Booking / Reservation / Quote / Catering Flow):
+- SCENARIO B (Strong Modern Visual UI Visible in Screenshots, Missing Specific Conversion Layer):
   1. Genuinely praise their clean, modern design & branding visible in the screenshots — DO NOT criticize design if it looks sharp!
-  2. Note specifically what's missing cleanly (e.g., "while the site has a strong layout and existing ordering link, guests still can't reserve a table / submit a catering quote / schedule an appointment / configure an RFQ directly on-site without calling").
-  3. Pitch adding that conversion & SEO/local search growth layer to complement their visual brand.
+  2. Note specifically what's missing cleanly in ${industryLabel} terms (for example, while the layout looks clean and services are visible, visitors still can't ${profile.primaryBookingTerms[0]} directly from key pages without calling).
+  3. Pitch adding that exact conversion & local search layer to complement their visual brand.
 
-- SCENARIO C (No Website Found / Maps & Directory Only):
+- SCENARIO C (No Website Found / Maps Only):
   1. Note that they already have local visibility/reputation in ${lead.city} on maps/directories, yet lack an owned interactive website.
-  2. Explain briefly how mobile searchers convert faster when they can browse offerings and book/inquire online instead of defaulting to competitors.
-  3. Pitch launching a complete mobile-first site + booking/inquiry portal tailored to ${industryLabel}.
-
-FEW-SHOT EXAMPLES:
-[Example 1 — Restaurant, Scenario A (Static + PDFs, missing ordering/reservations/catering)]:
-Hi Avila's Restaurant Team,
-
-I recently came across Avila's Restaurant and spent some time exploring your website. I particularly liked how you present your restaurant's history and family story. There's a lot of character behind the brand, and I think the website could do a much better job of bringing that experience to life online.
-
-I noticed that the current website relies heavily on static content and downloadable PDF menus. There's an opportunity to create something much more engaging, with a modern visual design, interactive food menu, and a smoother experience for customers browsing on their phones.
-
-At Devacia, we help businesses build digital experiences that don't just look good but also support business growth.
-
-For Avila's, I'd love to explore a website upgrade that brings together:
-
-- A visually appealing, fully responsive website that better represents your restaurant and food.
-- An interactive menu and streamlined online ordering experience.
-- Convenient table reservations and a dedicated catering inquiry system to generate more direct inquiries.
-- SEO and local search optimization to improve your restaurant's visibility when people search for dining options in your area.
-
-The goal is to make Avila's easier to discover online, create a stronger first impression, and make it simpler for potential customers to explore your offerings and connect with your team.
-
-I'd love to share a few ideas for how we could approach this. Would you be open to a brief conversation?
-
-Best regards,
-
-Laraib Asjad
-Founder & Technical Architect
-Devacia — Digital Growth Partner
-https://www.devacia.com/
-
-[Example 2 — Non-Restaurant / Clinic or B2B, Scenario B (Good UI, missing interactive booking/RFQ)]:
-Hi Northstar Dental Studio Team,
-
-I spent some time browsing your site and really appreciated how clean the clinic presentation is—especially how clearly you highlight your cosmetic and family care treatments.
-
-I noticed that while the visual layout looks sharp, prospective patients browsing on mobile still have to call during office hours or fill out a generic contact email rather than booking an appointment slot or completing a quick patient intake directly online.
-
-At Devacia, we help practices turn existing traffic into booked appointments without losing the look they've already built. For Northstar Dental Studio, I'd love to explore adding:
-
-- Frictionless 24/7 online appointment scheduling integrated into your treatment pages.
-- Interactive treatment & FAQ guides tailored for fast mobile browsing.
-- Automated new-patient intake & callback workflows so after-hours inquiries never slip.
-- Local search & Google Maps SEO to capture more patients searching for dental care nearby.
-
-I'd love to share a couple of quick ideas for how we could approach this. Would you be open to a brief conversation?
-
-Best regards,
-
-Laraib Asjad
-Founder & Technical Architect
-Devacia — Digital Growth Partner
-https://www.devacia.com/
+  2. Explain briefly how local searchers convert faster when they can review offerings and ${profile.primaryBookingTerms[0]} online instead of calling competitors.
+  3. Pitch launching a complete mobile-first site + ${profile.recommendedOffer}.
 
 STRICT RULES:
-1. NEVER invent details! Only cite facts, copy, nav items, or UI observations ACTUALLY present in the screenshots or crawled pages. If any screenshot shows a Cloudflare / firewall / 403 / bot verification screen, IGNORE that image completely and rely solely on verified HTML/crawl data (never mention Cloudflare or block pages in the email). Never repeat cookie-cutter phrases when specifics differ — sound like Laraib personally audited their business.
-2. NEVER output generic placeholders. Adapt every bullet and insight to the exact industry (${industryLabel}) and what the site already has vs lacks.
+1. NEVER invent details! Only cite facts, copy, nav items, sitemap sections, or UI observations ACTUALLY present in the screenshots or crawled pages. If any screenshot shows a Cloudflare / firewall / 403 / bot verification screen, IGNORE that image completely and rely solely on verified HTML/crawl data.
+2. STRICT VERTICAL ACCURACY: Use ONLY vocabulary native to ${industryLabel}. ${profile.forbiddenNote}
 3. Zero AI clichés ("I hope this finds you well", "digital landscape", "synergy", "elevate your brand").
-4. Never mention internal system terms like "4 key pages", "OSM", or "crawled metadata".
+4. Never mention internal system terms like "OSM", "sitemap_total_urls", or "crawled metadata" — translate findings into natural human observations (e.g., "across your 40+ pages" or "on your Doctors page").
 5. Keep the exact signature:
 Best regards,
 
@@ -438,19 +320,19 @@ https://www.devacia.com/
 
   const userPrompt = `TARGET LEAD DOSSIER:
 - Business Name: ${companyName}
-- Industry: ${lead.industry} (${industryLabel})
+- Industry: ${lead.industry} -> Resolved Vertical: ${industryLabel}
 - City / Country: ${lead.city}, ${lead.country}
 - Address: ${lead.address || 'N/A'}
 - Rating: ${lead.rating || 'N/A'} (${lead.review_count || 0} reviews)
 - Website Status: ${hasWebsite ? `Active Live Website (${lead.website_url})` : 'NO WEBSITE FOUND'}
 - Strategy Angle: ${angle}${angle === 'concise_executive' ? ' (Keep shorter, 3-4 brief paragraphs + signature)' : ''}
 ${customInstruction ? `- Additional Focus From User: ${customInstruction}` : ''}
-- Visual Screenshots Attached: ${hasImages ? 'YES — inspect all attached full-page screenshots carefully before writing!' : 'None available (use crawled page structure & text)'}
+- Visual Screenshots Attached: ${hasImages ? 'YES — inspect all attached full-page screenshots carefully before writing!' : 'None available (use sitemap + crawled page structure & text)'}
 
-CRAWLED WEBSITE AUDIT SIGNALS:
+SITEMAP & WEBSITE AUDIT SIGNALS:
 ${auditDigest}
 
-CRAWLED MAIN PAGES CONTENT (UP TO 4 PAGES):
+CRAWLED WEBSITE PAGES CONTENT (HOMEPAGE + KEY SUBPAGES):
 ${pageDigest}
 
 Generate the personalized outreach JSON now.`;
@@ -476,18 +358,28 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
   let discoveredSocials = null;
   let discoveredEmails = [];
 
-  // 1. If website is missing, check live web lookup once (prevents false "No Website" tags)
+  // 1. If website is missing, check industry-verified live web lookup once
   if (!resolvedUrl || resolvedReachable === false) {
-    const searched = await findBusinessWebsite(inputLead.name, inputLead.city);
+    const searched = await findBusinessWebsite(
+      inputLead.name,
+      inputLead.city,
+      inputLead.industry_stack_id || inputLead.industry,
+      inputLead.sub_industry || ''
+    );
     if (searched) {
       resolvedUrl = searched;
       resolvedReachable = true;
     }
   }
 
-  // 2. Crawl main up-to-4 pages if we don't have fresh multi-page audit data yet
-  if (resolvedUrl && (forceCrawl || capturedPages.length === 0 || !siteAudit)) {
-    const crawl = await crawlWebsiteMainPages(resolvedUrl, { timeoutMs: 6500, maxPages: 4 });
+  // 2. Crawl sitemap + up to 6 key pages if we don't have fresh multi-page audit data yet
+  if (resolvedUrl && (forceCrawl || capturedPages.length === 0 || !siteAudit || siteAudit.sitemap_found === undefined)) {
+    const crawl = await crawlWebsiteMainPages(resolvedUrl, {
+      timeoutMs: 6500,
+      maxPages: 6,
+      industry: inputLead.industry_stack_id || inputLead.industry,
+      sub_industry: inputLead.sub_industry || '',
+    });
     if (crawl.reachable) {
       resolvedUrl = crawl.finalUrl || resolvedUrl;
       resolvedReachable = true;
@@ -500,7 +392,6 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
       if (isHardDead) {
         resolvedReachable = false;
       } else if (inputLead.website_status === 'has_website') {
-        // Keep known live site status on transient HTML timeout so screenshots still capture
         resolvedReachable = true;
         capturedPages = [{ url: resolvedUrl, label: 'Homepage' }];
       } else {
@@ -533,7 +424,7 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     imageParts.length > 0
   );
 
-  // 4. Route through OpenRouter Multimodal Vision (fast single pass: Qwen3-VL / DeepSeek V4.1 Flash)
+  // 4. Route through OpenRouter Multimodal Vision (DeepSeek V4.1 Flash Vision / Qwen3-VL)
   const openRouterKey = String(payload.openRouterApiKey || getEnvVar('OPENROUTER_API_KEY') || '').trim();
   const groqKey = String(payload.groqApiKey || getEnvVar('GROQ_API_KEY') || '').trim();
   const geminiKey = String(payload.geminiApiKey || getEnvVar('GEMINI_API_KEY') || '').trim();
@@ -556,7 +447,6 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
       return JSON.parse(jsonMatch ? jsonMatch[0] : rawText);
     };
 
-    // Keep fast Qwen3-VL Vision first (3-8s) alongside DeepSeek V4.1 Flash Vision so requests finish well inside serverless timeouts
     const openRouterModels = Array.from(
       new Set(
         [
@@ -567,7 +457,6 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
       )
     );
 
-    // Limit Vision payload to up to 3 compact images so inference completes fast
     const visionImgs = imageParts.slice(0, 3);
 
     for (const orModel of openRouterModels) {
@@ -626,7 +515,7 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     }
   }
 
-  // 5. Try Gemini 3.5 Flash / Flash-Lite Multimodal Vision -> Flash-Latest -> Open-weights Gemma 4
+  // 5. Try Gemini Multimodal Vision -> Gemma 4
   let quotaError = false;
   let apiError = '';
   if (geminiKey) {
@@ -703,7 +592,7 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     }
   }
 
-  // 6. Optional Groq Llama 3.3 70B text synthesis if Gemini failed & GROQ_API_KEY is present
+  // 6. Optional Groq Llama 3.3 70B text synthesis
   if (groqKey) {
     try {
       const gqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -751,7 +640,7 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     } catch {}
   }
 
-  // 7. Website-Aware Consultative Engine Fallback (grounded in actual crawled pages + industry audit)
+  // 7. Website-Aware Consultative Engine Fallback
   const fallback = buildWebsiteAwareFallbackEmail(enrichedLead, capturedPages, siteAudit, angle, customInstruction);
   return {
     success: true,

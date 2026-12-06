@@ -2,6 +2,7 @@ import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer/index.js';
 import { ImapFlow } from 'imapflow';
 import { simpleParser } from 'mailparser';
+import { verifyEmailDeliverability } from './emailVerifier.mjs';
 
 export function resolveSmtpConfig(input = {}) {
   const host = String(input.host || process.env.HOSTINGER_SMTP_HOST || 'smtp.hostinger.com').trim();
@@ -257,6 +258,15 @@ export async function sendHostingerEmail(payload = {}) {
   const recipient = String(payload.recipient || '').trim();
   if (!recipient || !recipient.includes('@')) {
     return { success: false, error: 'Valid recipient email is required.' };
+  }
+
+  const verification = await verifyEmailDeliverability(recipient);
+  if (!verification.valid) {
+    return {
+      success: false,
+      error: `Blocked send to undeliverable email "${recipient}" (${verification.reason}).`,
+      verification,
+    };
   }
 
   const requestedFrom = String(payload.senderEmail || cfg.senderEmail)

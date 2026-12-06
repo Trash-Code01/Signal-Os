@@ -917,6 +917,47 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                 </div>
               )}
 
+              {/* Sitemap & Conversion Summary */}
+              {activeLead.site_audit && (
+                activeLead.site_audit.sitemap_found !== undefined ||
+                (activeLead.site_audit.important_pages_present && activeLead.site_audit.important_pages_present.length > 0) ||
+                (activeLead.site_audit.important_pages_missing && activeLead.site_audit.important_pages_missing.length > 0) ||
+                activeLead.site_audit.doctor_page_has_booking_cta !== undefined
+              ) && (
+                <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold uppercase tracking-wider text-slate-800">
+                      Sitemap &amp; Conversion Structure
+                    </span>
+                    <span className="font-mono text-slate-600">
+                      {activeLead.site_audit.sitemap_found
+                        ? `Sitemap: ${activeLead.site_audit.sitemap_total_urls || activeLead.site_audit.pages_crawled || 0} indexed URL(s)`
+                        : `No XML sitemap • ${activeLead.site_audit.pages_crawled || 0} page(s) crawled`}
+                    </span>
+                  </div>
+                  {activeLead.site_audit.important_pages_present && activeLead.site_audit.important_pages_present.length > 0 && (
+                    <div className="text-emerald-700">
+                      <span className="font-semibold">Pages found:</span>{' '}
+                      {activeLead.site_audit.important_pages_present.join(', ')}
+                    </div>
+                  )}
+                  {activeLead.site_audit.important_pages_missing && activeLead.site_audit.important_pages_missing.length > 0 && (
+                    <div className="text-amber-700">
+                      <span className="font-semibold">Missing key pages:</span>{' '}
+                      {activeLead.site_audit.important_pages_missing.join(', ')}
+                    </div>
+                  )}
+                  {activeLead.site_audit.doctor_page_has_booking_cta !== undefined && (
+                    <div className={activeLead.site_audit.doctor_page_has_booking_cta ? 'text-emerald-700' : 'text-red-700'}>
+                      <span className="font-semibold">Doctor/Team page booking CTA:</span>{' '}
+                      {activeLead.site_audit.doctor_page_has_booking_cta
+                        ? 'Clear "Book an Appointment" CTA detected'
+                        : 'Missing clear "Book an Appointment" CTA on doctor/team pages'}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Observed Audit Signals */}
               <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-800">

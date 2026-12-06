@@ -1140,9 +1140,22 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               mergeVerifiedSocial('Twitter', data.socials.twitter);
             }
 
-            const mergedEmails = Array.from(
-              new Set([...(l.crawled_emails || []), ...((data?.emails as string[]) || [])])
+            const verifiedReturned = Array.isArray(data?.emails) ? (data.emails as string[]) : null;
+            const rejectedSet = new Set(
+              (Array.isArray(data?.rejected_emails) ? data.rejected_emails : []).map((r: any) =>
+                String(r?.email || r || '').trim().toLowerCase()
+              )
             );
+            const mergedEmails = verifiedReturned
+              ? Array.from(
+                  new Set(
+                    (verifiedReturned.length > 0
+                      ? verifiedReturned
+                      : (l.crawled_emails || []).filter((e) => !rejectedSet.has(e.trim().toLowerCase()))
+                    ).filter(Boolean)
+                  )
+                )
+              : l.crawled_emails || [];
 
             const capturedPages = Array.isArray(data?.captured_pages) && data.captured_pages.length > 0
               ? data.captured_pages
@@ -1372,9 +1385,13 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             mergeSocial('Twitter', pitch.socials.twitter);
           }
 
-          const mergedEmails = Array.from(
-            new Set([...(l.crawled_emails || []), ...(pitch.emails || [])].filter(Boolean))
-          );
+          const mergedEmails = Array.isArray(pitch.emails)
+            ? Array.from(
+                new Set(
+                  (pitch.emails.length > 0 ? pitch.emails : l.crawled_emails || []).filter(Boolean)
+                )
+              )
+            : l.crawled_emails || [];
           const resolvedSiteUrl = pitch.website_url || l.website_url || null;
           const capturedPages =
             pitch.captured_pages && pitch.captured_pages.length > 0

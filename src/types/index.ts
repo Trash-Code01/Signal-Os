@@ -162,6 +162,16 @@ export interface SiteAuditSummary {
   story_highlights?: string;
   page_titles?: string[];
   key_observations?: string[];
+  industry_label?: string;
+  has_appointment_booking?: boolean;
+  services_clearly_shown?: boolean;
+  doctor_page_has_booking_cta?: boolean;
+  cta_buttons_found?: string[];
+  sitemap_found?: boolean;
+  sitemap_url?: string | null;
+  sitemap_total_urls?: number;
+  important_pages_present?: string[];
+  important_pages_missing?: string[];
 }
 
 export interface Lead {
