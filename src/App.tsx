@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppStoreProvider, useAppStore } from './lib/store';
 import { AppShell } from './components/AppShell';
+import { AppDialogProvider } from './components/AppDialogProvider';
 
 import DashboardPage from './pages/DashboardPage';
 import LeadsPage from './pages/LeadsPage';
@@ -38,8 +39,9 @@ function PublicRoute({ children }: { children: React.ReactNode }) {
 export default function App() {
   return (
     <AppStoreProvider>
-      <BrowserRouter>
-        <AppShell>
+      <AppDialogProvider>
+        <BrowserRouter>
+          <AppShell>
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route
@@ -161,6 +163,7 @@ export default function App() {
           </Routes>
         </AppShell>
       </BrowserRouter>
+      </AppDialogProvider>
     </AppStoreProvider>
   );
 }

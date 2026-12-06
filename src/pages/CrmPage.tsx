@@ -32,6 +32,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { useAppStore } from '../lib/store';
+import { useAppDialog } from '../components/AppDialogProvider';
 import type {
   CrmClient,
   ClientLifecycleStatus,
@@ -104,6 +105,7 @@ export default function CrmPage() {
     updateUser,
     currentUser,
   } = useAppStore();
+  const { confirm } = useAppDialog();
 
   // Navigation mode: Tables & Sheets vs. Pages & Documents
   const [activeMainTab, setActiveMainTab] = useState<'tables' | 'pages'>('tables');
@@ -491,8 +493,14 @@ export default function CrmPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm(`Delete custom table "${activeSheet.name}"?`)) {
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: 'Delete Custom Table',
+                      message: `Delete custom table "${activeSheet.name}" and its column configuration?`,
+                      confirmLabel: 'Delete Table',
+                      tone: 'danger',
+                    });
+                    if (ok) {
                       deleteCrmTableSheet(activeSheet.id);
                       setSelectedSheetId('all');
                       showToast(`Deleted table "${activeSheet.name}"`);
@@ -1118,8 +1126,14 @@ export default function CrmPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (window.confirm('Delete this page?')) {
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: 'Delete Document Page',
+                          message: `Delete document "${selectedPageForView.title}"? This action cannot be undone.`,
+                          confirmLabel: 'Delete Document',
+                          tone: 'danger',
+                        });
+                        if (ok) {
                           deleteCrmCustomPage(selectedPageForView.id);
                           setSelectedPageForView(null);
                           showToast('Document deleted');

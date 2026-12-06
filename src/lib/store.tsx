@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { triggerAppAlert } from '../components/AppDialogProvider';
 import type {
   Lead,
   Campaign,
@@ -1705,12 +1706,22 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return false;
       }
 
-      const emailsToDispatch =
+      const emailsToDispatch = (
         targetEmails && targetEmails.length > 0
           ? targetEmails
           : targetLead.selected_emails && targetLead.selected_emails.length > 0
           ? targetLead.selected_emails
-          : [targetLead.crawl_email || targetLead.personal_email || 'contact@lead.com'];
+          : [targetLead.crawl_email, targetLead.personal_email].filter(Boolean) as string[]
+      ).filter((e) => e.includes('@'));
+
+      if (emailsToDispatch.length === 0) {
+        triggerAppAlert({
+          title: 'No Verified Recipient Email',
+          tone: 'warning',
+          message: `No deliverable email address is selected for ${targetLead.name}. Select or add a valid business email before sending.`,
+        });
+        return false;
+      }
 
       const nowStr = new Date().toISOString();
       const timeFormatted = new Date().toLocaleTimeString();
@@ -1726,7 +1737,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           leadName: targetLead.name,
           targetAddress: em,
           status: 'sent',
-          detail: `[SMTP-POOL] Sent to ${em} from ${mailbox} (MX Verified & Saved to Sent)`,
+          detail: `[SMTP-POOL] Dispatch queued to ${em} from ${mailbox}`,
         });
 
         // Live dispatch via Hostinger SMTP + IMAP Sent save
@@ -1735,7 +1746,36 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           subject: finalSubject || `Ideas for ${targetLead.name}'s website (${targetLead.city})`,
           body: finalBody,
           senderEmail: mailbox,
-        }).catch((err) => console.warn('Background send error:', err));
+        })
+          .then((res) => {
+            if (!res?.success) {
+              const errMsg = res?.error || 'Email delivery blocked or SMTP rejected.';
+              const errEntry: DispatchLogItem = {
+                id: `log-smtp-err-${leadId}-${em}-${Date.now()}`,
+                timestamp: new Date().toLocaleTimeString(),
+                channel: 'smtp',
+                leadName: targetLead.name,
+                targetAddress: em,
+                status: 'failed',
+                detail: `[SMTP-ERROR] ${em}: ${errMsg}`,
+              };
+              setDispatchLogs((prev) => [errEntry, ...prev].slice(0, 100));
+              triggerAppAlert({
+                title: 'Email Delivery Failed',
+                tone: 'error',
+                message: `Could not send outreach to ${targetLead.name}.`,
+                details: [`Recipient: ${em}`, `Reason: ${errMsg}`],
+              });
+            }
+          })
+          .catch((err) => {
+            triggerAppAlert({
+              title: 'SMTP Network Error',
+              tone: 'error',
+              message: `Failed to reach mail dispatch server for ${em}.`,
+              details: [err?.message || 'Unknown network error'],
+            });
+          });
       });
 
       if (targetLead.country === 'India' && targetLead.whatsapp_body) {

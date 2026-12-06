@@ -28,12 +28,13 @@ import ExportDropdown from '../components/ExportDropdown';
 import { exportCampaignsWithLeads, type ExportFormat, type ExportScope } from '../lib/exportUtils';
 import type { CampaignStatus, Lead } from '../types';
 import { COUNTRY_PROFILES } from '../lib/constants';
-import { LeadDetailModal } from '../components/LeadDetailModal';
 import { getCrawledEmails, getSelectedEmails, getLeadContactSummary } from '../lib/leadHelpers';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from '../components/SocialIcons';
+import { useAppDialog } from '../components/AppDialogProvider';
 
 export default function CampaignsPage() {
   const navigate = useNavigate();
+  const { confirm } = useAppDialog();
   const {
     campaigns,
     leads,
@@ -48,10 +49,6 @@ export default function CampaignsPage() {
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [expandedCampaignId, setExpandedCampaignId] = useState<number | null>(null);
-
-  // Single Lead Inspection Modal
-  const [inspectingLead, setInspectingLead] = useState<Lead | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -93,16 +90,21 @@ export default function CampaignsPage() {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const handleBulkAction = (action: 'delete' | 'recover' | 'permanent') => {
+  const handleBulkAction = async (action: 'delete' | 'recover' | 'permanent') => {
     if (!selectedIds.length) return;
     if (action === 'delete') {
       deleteCampaigns(selectedIds);
     } else if (action === 'recover') {
       recoverCampaigns(selectedIds);
     } else if (action === 'permanent') {
-      if (window.confirm('Are you sure you want to permanently delete these campaigns?')) {
-        permanentDeleteCampaigns(selectedIds);
-      }
+      const ok = await confirm({
+        title: 'Permanently Delete Campaigns',
+        message: `Are you sure you want to permanently remove ${selectedIds.length} selected campaign(s)? All associated run history cannot be recovered.`,
+        confirmLabel: 'Delete Permanently',
+        tone: 'danger',
+      });
+      if (!ok) return;
+      permanentDeleteCampaigns(selectedIds);
     }
     setSelectedIds([]);
   };
@@ -536,10 +538,7 @@ export default function CampaignsPage() {
                                       <div className="space-y-1">
                                         <div className="flex items-center gap-2">
                                           <span
-                                            onClick={() => {
-                                              setInspectingLead(l);
-                                              setIsModalOpen(true);
-                                            }}
+                                            onClick={() => navigate(`/leads/${l.id}`)}
                                             className="font-bold text-slate-900 hover:text-blue-600 cursor-pointer"
                                           >
                                             {l.name}
@@ -584,14 +583,11 @@ export default function CampaignsPage() {
                                       <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                                         <button
                                           type="button"
-                                          onClick={() => {
-                                            setInspectingLead(l);
-                                            setIsModalOpen(true);
-                                          }}
+                                          onClick={() => navigate(`/leads/${l.id}`)}
                                           className="px-3 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs flex items-center gap-1 cursor-pointer"
                                         >
                                           <Sparkles className="w-3 h-3 text-amber-500" />
-                                          <span>AI Edit & Emails</span>
+                                          <span>Open Full Workspace</span>
                                         </button>
                                       </div>
                                     </div>
@@ -610,19 +606,6 @@ export default function CampaignsPage() {
           </table>
         </div>
       </div>
-
-      {/* SINGLE LEAD MODAL */}
-      <LeadDetailModal
-        lead={inspectingLead}
-        isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setInspectingLead(null);
-        }}
-        onSave={(updated) => {
-          setInspectingLead(updated);
-        }}
-      />
     </div>
   );
 }

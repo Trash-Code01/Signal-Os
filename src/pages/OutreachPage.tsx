@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useAppStore } from '../lib/store';
+import { useAppDialog } from '../components/AppDialogProvider';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
 import type { TargetCountry, WebsiteBranch, Lead, Campaign } from '../types';
 import { LeadContactBar } from '../components/LeadContactBar';
@@ -16,7 +17,6 @@ import {
   parseCitiesInput,
 } from '../lib/leadHelpers';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from '../components/SocialIcons';
-import { LeadDetailModal } from '../components/LeadDetailModal';
 import {
   Send,
   CheckCircle2,
@@ -70,6 +70,8 @@ export default function OutreachPage() {
     geminiApiStatus,
     setIsApiKeyModalOpen,
   } = useAppStore();
+  const navigate = useNavigate();
+  const { prompt, alertModal } = useAppDialog();
 
   const campaignParam = searchParams.get('campaign');
   const marketParam = searchParams.get('market');
@@ -86,9 +88,6 @@ export default function OutreachPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [websiteFilter, setWebsiteFilter] = useState<WebsiteBranch>('all');
 
-  // Single Lead Inspection & AI Editor Modal
-  const [inspectingLead, setInspectingLead] = useState<Lead | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
   const [sendingWaId, setSendingWaId] = useState<number | null>(null);
   const [showExtensionModal, setShowExtensionModal] = useState(false);
 
@@ -219,14 +218,22 @@ export default function OutreachPage() {
   };
 
   // Instagram Direct Message Outreach
-  const handleSendInstagram = (lead: Lead, handleOverride?: string) => {
+  const handleSendInstagram = async (lead: Lead, handleOverride?: string) => {
     let handle = handleOverride || lead.instagram_handle;
     if (!handle) {
       const defaultCandidate = getCleanInstagramHandle(lead);
-      const input = window.prompt(
-        `Enter or confirm Instagram @username for ${lead.name} (e.g. your own test handle or client's real handle):`,
-        defaultCandidate
-      );
+      const input = await prompt({
+        title: 'Confirm Instagram Handle',
+        message: `Enter or confirm the Instagram username for ${lead.name} before launching DM outreach.`,
+        label: 'Instagram @username',
+        defaultValue: defaultCandidate,
+        placeholder: 'e.g. brightsmile.dental',
+        confirmLabel: 'Open Instagram & Copy Pitch',
+        validate: (v) =>
+          v.replace(/^@/, '').replace(/[^a-zA-Z0-9_.]/g, '').length < 2
+            ? 'Enter a valid Instagram username.'
+            : null,
+      });
       if (!input || !input.trim()) return;
       handle = input.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9_\.]/g, '');
       updateLead(lead.id, { instagram_handle: handle });
@@ -342,7 +349,12 @@ export default function OutreachPage() {
     if (!selectedCampaignId || campaignLeads.length === 0) return;
     const readyLeads = campaignLeads.filter((l) => Boolean(l.email_body && l.email_body.trim()));
     if (readyLeads.length === 0) {
-      showToast('Generate emails first ("Generate All Emails") before dispatching outreach!');
+      void alertModal({
+        title: 'Generate Emails First',
+        tone: 'warning',
+        message: 'No personalized outreach drafts exist yet for this campaign. Run "Generate All Emails" so each prospect receives tailored audit insights before dispatching.',
+        confirmLabel: 'Understood',
+      });
       return;
     }
 
@@ -357,8 +369,7 @@ export default function OutreachPage() {
   };
 
   const handleOpenLeadModal = (lead: Lead) => {
-    setInspectingLead(lead);
-    setIsModalOpen(true);
+    navigate(`/leads/${lead.id}`);
   };
 
   const handleQuickLeadGenSubmit = async (e: React.FormEvent) => {
@@ -1011,11 +1022,19 @@ export default function OutreachPage() {
                               {outreachMode === 'india' && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    const custom = window.prompt(
-                                      `Enter real WhatsApp phone number for ${lead.name} (with country code):`,
-                                      lead.primary_phone || summary.phone || '+916306940734'
-                                    );
+                                  onClick={async () => {
+                                    const custom = await prompt({
+                                      title: 'Update WhatsApp Phone Number',
+                                      message: `Set the WhatsApp destination number for ${lead.name} with international country code.`,
+                                      label: 'Phone Number (with country code)',
+                                      defaultValue: lead.primary_phone || summary.phone || '+916306940734',
+                                      placeholder: '+91 98XXXXXXXX',
+                                      confirmLabel: 'Update Number',
+                                      validate: (v) =>
+                                        v.replace(/[^0-9]/g, '').length < 7
+                                          ? 'Enter a valid phone number including digits.'
+                                          : null,
+                                    });
                                     if (custom && custom.trim()) {
                                       updateLead(lead.id, { primary_phone: custom.trim(), listing_phone: custom.trim() });
                                       showToast(`Updated phone for ${lead.name} to ${custom.trim()}`);
@@ -1038,12 +1057,20 @@ export default function OutreachPage() {
                               </span>
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={async () => {
                                   const current = lead.instagram_handle || getCleanInstagramHandle(lead);
-                                  const custom = window.prompt(
-                                    `Enter real Instagram @username for ${lead.name} (e.g. devacia.agency or your test handle):`,
-                                    current
-                                  );
+                                  const custom = await prompt({
+                                    title: 'Update Instagram Handle',
+                                    message: `Enter the verified Instagram @username for ${lead.name}.`,
+                                    label: 'Instagram Username',
+                                    defaultValue: current,
+                                    placeholder: 'e.g. devacia.agency',
+                                    confirmLabel: 'Save Handle',
+                                    validate: (v) =>
+                                      v.replace(/^@/, '').replace(/[^a-zA-Z0-9_.]/g, '').length < 2
+                                        ? 'Enter a valid Instagram username.'
+                                        : null,
+                                  });
                                   if (custom && custom.trim()) {
                                     const clean = custom.trim().replace(/^@/, '').replace(/[^a-zA-Z0-9_\.]/g, '');
                                     updateLead(lead.id, { instagram_handle: clean });
@@ -1393,19 +1420,6 @@ export default function OutreachPage() {
           </div>
         </div>
       )}
-
-      {/* SINGLE LEAD MODAL / DRAWER */}
-      <LeadDetailModal
-        lead={inspectingLead}
-        isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setInspectingLead(null);
-        }}
-        onSave={(updated) => {
-          setInspectingLead(updated);
-        }}
-      />
 
       {/* ZERO-CLICK WHATSAPP AUTO-SENDER MODAL */}
       {showExtensionModal && (

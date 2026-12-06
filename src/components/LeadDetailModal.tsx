@@ -12,10 +12,12 @@ import {
 } from '../lib/leadHelpers';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
 import { type SdrAngle } from '../lib/geminiSdr';
+import { useAppDialog } from './AppDialogProvider';
 import { LinkedInIcon, InstagramIcon, TwitterIcon, FacebookIcon, MapsPinIcon } from './SocialIcons';
 import { WebsiteScreenshot } from './WebsiteScreenshot';
 import {
   X,
+  ArrowLeft,
   Globe,
   Mail,
   Phone,
@@ -44,9 +46,10 @@ interface LeadDetailModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave?: (updatedLead: Lead) => void;
+  mode?: 'modal' | 'page';
 }
 
-export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailModalProps) {
+export function LeadDetailModal({ lead, isOpen, onClose, onSave, mode = 'modal' }: LeadDetailModalProps) {
   const {
     leads,
     updateLead,
@@ -60,6 +63,8 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
     setIsApiKeyModalOpen,
     verifyLeadLinks,
   } = useAppStore();
+  const { alertModal } = useAppDialog();
+  const isFullPage = mode === 'page';
   const verifiedModalIds = useRef<Set<number>>(new Set());
 
   const [activeTab, setActiveTab] = useState<'pitch' | 'screenshots' | 'crawled_emails' | 'contacts'>('pitch');
@@ -153,15 +158,46 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
     }
   };
 
-  const handleAddCustomEmail = (e: React.FormEvent) => {
+  const handleAddCustomEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = newEmailInput.trim().toLowerCase();
-    if (clean && clean.includes('@') && !crawledList.includes(clean)) {
-      setCrawledList((prev) => [...prev, clean]);
-      setSelectedEmails((prev) => [...prev, clean]);
-      setNewEmailInput('');
-      showToast(`Added ${clean} to crawled emails`);
+    if (!clean || !clean.includes('@')) {
+      void alertModal({
+        title: 'Invalid Email Address',
+        tone: 'warning',
+        message: 'Please enter a valid business email address (for example: doctor@clinic.com).',
+      });
+      return;
     }
+    if (crawledList.includes(clean)) {
+      showToast(`${clean} is already listed`);
+      return;
+    }
+    try {
+      const verifyRes = await fetch('/api/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: clean }),
+      });
+      if (verifyRes.ok) {
+        const vData = await verifyRes.json();
+        if (vData?.valid === false) {
+          void alertModal({
+            title: 'Undeliverable Email Rejected',
+            tone: 'error',
+            message: `${clean} failed domain MX / deliverability verification and was blocked to protect sender reputation.`,
+            details: [`Reason: ${vData.reason || 'domain_dns_or_mx_unreachable'}`],
+          });
+          return;
+        }
+      }
+    } catch {
+      // Allow offline addition if local serverless check is unavailable
+    }
+    setCrawledList((prev) => [...prev, clean]);
+    setSelectedEmails((prev) => [...prev, clean]);
+    setNewEmailInput('');
+    showToast(`Verified & added ${clean}`);
   };
 
   const handleRegeneratePitch = async () => {
@@ -184,10 +220,19 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
           `Generated via ${generated.model_name} (${shotsCount} screenshot${shotsCount === 1 ? '' : 's'}, ${pagesCount} page${pagesCount === 1 ? '' : 's'})`
         );
       } else {
-        showToast('Could not generate personalized email');
+        void alertModal({
+          title: 'Email Generation Unavailable',
+          tone: 'error',
+          message: 'Could not generate a personalized outreach draft right now. Please check your AI API key or network connection.',
+        });
       }
-    } catch {
-      showToast('Email generation failed — check network or API key');
+    } catch (err: any) {
+      void alertModal({
+        title: 'AI Generation Failed',
+        tone: 'error',
+        message: 'An error occurred while scanning the website and generating personalized outreach.',
+        details: [err?.message || 'Check OpenRouter / Gemini API key or network connectivity'],
+      });
     } finally {
       setIsRegenerating(false);
     }
@@ -200,7 +245,11 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
       if (res.reachable) {
         showToast(`Verified ${res.finalUrl || activeLead.website_url} and captured main pages!`);
       } else {
-        showToast(res.error || 'No reachable website found online.');
+        void alertModal({
+          title: 'Website Unreachable',
+          tone: 'warning',
+          message: res.error || `No live reachable website was found for ${activeLead.name}.`,
+        });
       }
     } finally {
       setIsRefreshingSite(false);
@@ -228,11 +277,19 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
 
   const handleSendNow = () => {
     if (!emailBody.trim()) {
-      showToast('Click "Generate Email" first so the outreach uses real site & screenshot analysis.');
+      void alertModal({
+        title: 'Generate Email First',
+        tone: 'warning',
+        message: 'Click "Generate Email" first so outreach incorporates live sitemap, page copy, and screenshot analysis.',
+      });
       return;
     }
     if (selectedEmails.length === 0) {
-      showToast('Please select at least 1 recipient email address.');
+      void alertModal({
+        title: 'Select Recipient Email',
+        tone: 'warning',
+        message: 'Please select at least 1 verified recipient email address before dispatching.',
+      });
       return;
     }
 
@@ -256,12 +313,22 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
         });
       }
     } else {
-      showToast('Could not dispatch email — ensure email body is generated first.');
+      void alertModal({
+        title: 'Dispatch Blocked',
+        tone: 'error',
+        message: 'Could not dispatch outreach — ensure the email body and at least one verified email address are ready.',
+      });
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto">
+    <div
+      className={
+        isFullPage
+          ? 'min-h-[calc(100vh-44px)] bg-slate-50 flex flex-col'
+          : 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto'
+      }
+    >
       {/* Toast */}
       {toastMsg && (
         <div className="fixed top-5 right-5 z-[60] bg-slate-900 border border-slate-700 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl flex items-center gap-2">
@@ -270,16 +337,32 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
         </div>
       )}
 
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+      <div
+        className={
+          isFullPage
+            ? 'w-full max-w-7xl mx-auto flex-1 flex flex-col bg-white sm:my-4 sm:rounded-2xl border-y sm:border border-slate-200 shadow-xs overflow-hidden'
+            : 'bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-6xl max-h-[94vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200'
+        }
+      >
         {/* Top Header */}
         <div className="shrink-0 p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
+            {isFullPage && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 mb-2 transition cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to Leads &amp; Outreach</span>
+              </button>
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-semibold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
                 {COUNTRY_PROFILES[lead.country]?.flag || '🌐'} {lead.country}
               </span>
               <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200 font-semibold">
-                {stack.name}
+                {activeLead.sub_industry ? `${stack.name} · ${activeLead.sub_industry}` : stack.name}
               </span>
               <span
                 className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
@@ -321,13 +404,15 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
               <Send className="w-3.5 h-3.5" />
               <span>{isSending ? 'Sending...' : `Send to ${selectedEmails.length} Selected Email${selectedEmails.length === 1 ? '' : 's'}`}</span>
             </button>
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-              title="Close modal"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            {!isFullPage && (
+              <button
+                onClick={onClose}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                title="Close modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -471,10 +556,11 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                   <div>
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                      Gemini Flash AI SDR Copywriter
+                      Multimodal AI SDR Copywriter (DeepSeek / Qwen3-VL / Gemini)
                     </h3>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Zero generic marketing copy. Tailored to {lead.city} {stack.name} and screenshot audit evidence.
+                      Zero generic marketing copy. Tailored to {lead.city}{' '}
+                      {activeLead.sub_industry || stack.name} using sitemap audit, online research, and screenshots.
                     </p>
                   </div>
 
@@ -507,7 +593,7 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                       <RotateCw className={`w-3.5 h-3.5 ${isRegenerating ? 'animate-spin' : ''}`} />
                       <span>
                         {isRegenerating
-                          ? 'Analyzing 4 Pages & Screenshots...'
+                          ? 'Analyzing Sitemap, Pages & Screenshots...'
                           : emailBody.trim()
                           ? 'Regenerate Email'
                           : 'Generate Email'}
@@ -578,7 +664,7 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
                     type="text"
                     value={customPrompt}
                     onChange={(e) => setCustomPrompt(e.target.value)}
-                    placeholder="e.g. emphasize instant line-item quotation cart and 14-day SLA..."
+                    placeholder={`e.g. emphasize ${activeLead.sub_industry || stack.name} booking workflow and faster mobile UX...`}
                     className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-blue-500"
                   />
                 </div>
@@ -1244,7 +1330,7 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave }: LeadDetailMod
               onClick={onClose}
               className="px-4 py-2 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-100 transition cursor-pointer"
             >
-              Close
+              {isFullPage ? 'Back' : 'Close'}
             </button>
 
             {isIndia && whatsappBody && (

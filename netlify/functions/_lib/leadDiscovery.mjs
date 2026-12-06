@@ -696,6 +696,123 @@ export async function findBusinessWebsite(name, city = '', industryId = '', subI
   return null;
 }
 
+function decodeBingTargetUrl(rawUrl = '') {
+  try {
+    const clean = decodeHtmlEntities(rawUrl);
+    const parsed = new URL(clean);
+    if (/bing\.com$/i.test(parsed.hostname) && parsed.pathname.startsWith('/ck/')) {
+      const uParam = parsed.searchParams.get('u');
+      if (uParam && uParam.startsWith('a1')) {
+        const b64 = uParam.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+        const decoded = Buffer.from(b64, 'base64').toString('utf8');
+        if (/^https?:\/\//i.test(decoded)) return decoded;
+      }
+    }
+    return clean;
+  } catch {
+    return rawUrl;
+  }
+}
+
+/**
+ * Gather online search snippets (Bing) and OSM directory metadata for personalization context.
+ */
+export async function gatherOnlineBusinessResearch({
+  name = '',
+  city = '',
+  country = '',
+  industry = '',
+  sub_industry = '',
+  address = '',
+  lat = null,
+  lon = null,
+} = {}) {
+  const cleanName = String(name || '').trim();
+  const profile = getIndustryProfile(industry, sub_industry);
+  const industryHint = sub_industry || (profile.id !== 'custom' ? profile.includeKeywords[0] : '');
+  const query = `${cleanName} ${city || ''} ${industryHint || ''}`.trim();
+  const maps_url = buildAccurateGoogleMapsUrl({ name: cleanName, address, city, country, lat, lon });
+
+  if (!cleanName) {
+    return { query, maps_url, osm_notes: [], search_results: [] };
+  }
+
+  const nameTokens = cleanName
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length > 2 && !['the', 'and', 'llc', 'inc', 'ltd'].includes(w));
+
+  const [nomRes, bingHtml] = await Promise.all([
+    fetch(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+        `${cleanName} ${city || ''} ${country || ''}`.trim()
+      )}&format=json&extratags=1&limit=2`,
+      {
+        headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
+        signal: AbortSignal.timeout(2500),
+      }
+    )
+      .then(async (r) => (r.ok ? await r.json() : []))
+      .catch(() => []),
+    fetch(`https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=en-US`, {
+      headers: {
+        ...BROWSER_HEADERS,
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(2600),
+    })
+      .then(async (r) => (r.ok ? await r.text() : ''))
+      .catch(() => ''),
+  ]);
+
+  const osm_notes = [];
+  if (Array.isArray(nomRes)) {
+    for (const item of nomRes) {
+      const tags = item?.extratags || {};
+      const parts = [
+        item?.type ? `category=${item.type}` : '',
+        tags.cuisine ? `cuisine=${tags.cuisine}` : '',
+        tags['healthcare:speciality'] ? `speciality=${tags['healthcare:speciality']}` : '',
+        tags.opening_hours ? `hours=${tags.opening_hours}` : '',
+        tags.description || tags['description:en'] || '',
+      ].filter(Boolean);
+      if (parts.length > 0) osm_notes.push(parts.join('; '));
+    }
+  }
+
+  const search_results = [];
+  if (bingHtml) {
+    const sections = bingHtml.split(/<li[^>]+class=["'][^"']*b_algo[^"']*["'][^>]*>/i).slice(1, 10);
+    for (const chunk of sections) {
+      const h2Match = chunk.match(/<h2[^>]*>[\s\S]*?<a[^>]+href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+      if (!h2Match) continue;
+      const url = decodeBingTargetUrl(h2Match[1]);
+      const title = decodeHtmlEntities(h2Match[2].replace(/<[^>]+>/g, ' '));
+      const pMatch =
+        chunk.match(/<p[^>]*class=["'][^"']*b_lineclamp[^"']*["'][^>]*>([\s\S]*?)<\/p>/i) ||
+        chunk.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+      const snippet = pMatch
+        ? decodeHtmlEntities(pMatch[1].replace(/<[^>]+>/g, ' ')).slice(0, 260)
+        : '';
+      const combinedLower = `${title} ${url} ${snippet}`.toLowerCase();
+      if (/google\.(com|co\.\w+)/i.test(url) && !combinedLower.includes('maps')) continue;
+      if (nameTokens.length > 0 && !nameTokens.some((tok) => combinedLower.includes(tok))) continue;
+      if (title && (snippet || url)) {
+        search_results.push({ title, url, snippet });
+      }
+      if (search_results.length >= 5) break;
+    }
+  }
+
+  return {
+    query,
+    maps_url,
+    osm_notes: osm_notes.slice(0, 2),
+    search_results,
+  };
+}
+
 function extractSocialAndContactsFromHtml(html = '') {
   const cleanHtml = String(html || '');
 

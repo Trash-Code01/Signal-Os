@@ -304,7 +304,7 @@ export interface DispatchLogItem {
   channel: 'smtp' | 'whatsapp' | 'instagram';
   leadName: string;
   targetAddress: string;
-  status: 'sent' | 'queued' | 'simulated';
+  status: 'sent' | 'queued' | 'simulated' | 'failed';
   detail: string;
   lead_company?: string;
   recipient_email?: string;

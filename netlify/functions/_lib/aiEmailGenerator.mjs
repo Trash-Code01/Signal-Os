@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { crawlWebsiteMainPages, findBusinessWebsite } from './leadDiscovery.mjs';
+import { crawlWebsiteMainPages, findBusinessWebsite, gatherOnlineBusinessResearch } from './leadDiscovery.mjs';
 import { captureWebsiteScreenshot } from './screenshot.mjs';
 import { getIndustryProfile } from './industryProfiles.mjs';
 
@@ -231,7 +231,7 @@ const DEVACIA_KNOWLEDGE_BASE = `ABOUT DEVACIA (WHO WE ARE & WHAT WE OFFER):
   3. Conversion Rate Optimization (CRO) & Funnel Leak Repair (appointment/consultation scheduling, RFQ carts, quote calculators, direct ordering, patient/client intake forms)
   4. SEO, Local Search & AI Search / GEO Visibility`;
 
-function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customInstruction, hasImages) {
+function buildMultimodalPrompts(lead, capturedPages, siteAudit, angle, customInstruction, hasImages, onlineResearch = null) {
   const companyName = lead.name;
   const profile = getIndustryProfile(lead.industry_stack_id || lead.industry, lead.sub_industry);
   const industryLabel = profile.label;
@@ -318,11 +318,33 @@ https://www.devacia.com/
 6. International rule: WhatsApp MUST be null unless Country is "India".
 7. Return strictly valid JSON: { "scenario": "A|B|C", "subject": "string", "email_body": "string", "whatsapp_body": "string | null", "visual_findings": ["string"] }`;
 
+  const mapsLink =
+    onlineResearch?.maps_url ||
+    lead.maps_url ||
+    (Array.isArray(lead.social_profiles)
+      ? lead.social_profiles.find((s) => /maps/i.test(String(s?.platform || '')))?.url
+      : '') ||
+    'N/A';
+
+  const searchResearchDigest =
+    onlineResearch && (onlineResearch.search_results?.length > 0 || onlineResearch.osm_notes?.length > 0)
+      ? [
+          `Search Query: ${onlineResearch.query}`,
+          onlineResearch.osm_notes?.length > 0 ? `Maps/OSM Directory Notes: ${onlineResearch.osm_notes.join(' | ')}` : '',
+          ...(onlineResearch.search_results || []).map(
+            (r, idx) => `[Result ${idx + 1}] ${r.title} (${r.url})\nSnippet: ${r.snippet || 'N/A'}`
+          ),
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : lead.description || 'No external search snippets returned.';
+
   const userPrompt = `TARGET LEAD DOSSIER:
 - Business Name: ${companyName}
 - Industry: ${lead.industry} -> Resolved Vertical: ${industryLabel}
 - City / Country: ${lead.city}, ${lead.country}
 - Address: ${lead.address || 'N/A'}
+- Google Maps Listing URL: ${mapsLink}
 - Rating: ${lead.rating || 'N/A'} (${lead.review_count || 0} reviews)
 - Website Status: ${hasWebsite ? `Active Live Website (${lead.website_url})` : 'NO WEBSITE FOUND'}
 - Strategy Angle: ${angle}${angle === 'concise_executive' ? ' (Keep shorter, 3-4 brief paragraphs + signature)' : ''}
@@ -331,6 +353,9 @@ ${customInstruction ? `- Additional Focus From User: ${customInstruction}` : ''}
 
 SITEMAP & WEBSITE AUDIT SIGNALS:
 ${auditDigest}
+
+ONLINE SEARCH & DIRECTORY RESEARCH SIGNALS:
+${searchResearchDigest}
 
 CRAWLED WEBSITE PAGES CONTENT (HOMEPAGE + KEY SUBPAGES):
 ${pageDigest}
@@ -409,11 +434,20 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     site_audit: siteAudit,
   };
 
-  // 3. Grab actual full-page screenshots for multimodal vision analysis
-  const imageParts =
+  // 3. Grab actual full-page screenshots & online web research concurrently for multimodal synthesis
+  const [imageParts, onlineResearch] = await Promise.all([
     enrichedLead.website_status === 'has_website' && capturedPages.length > 0
-      ? await fetchScreenshotImageParts(capturedPages)
-      : [];
+      ? fetchScreenshotImageParts(capturedPages)
+      : Promise.resolve([]),
+    gatherOnlineBusinessResearch({
+      name: enrichedLead.name,
+      city: enrichedLead.city,
+      country: enrichedLead.country,
+      industry: enrichedLead.industry_stack_id || enrichedLead.industry,
+      sub_industry: enrichedLead.sub_industry || '',
+      address: enrichedLead.address || '',
+    }).catch(() => null),
+  ]);
 
   const { systemPrompt, userPrompt } = buildMultimodalPrompts(
     enrichedLead,
@@ -421,7 +455,8 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
     siteAudit,
     angle,
     customInstruction,
-    imageParts.length > 0
+    imageParts.length > 0,
+    onlineResearch
   );
 
   // 4. Route through OpenRouter Multimodal Vision (DeepSeek V4.1 Flash Vision / Qwen3-VL)

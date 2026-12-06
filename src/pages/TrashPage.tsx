@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAppStore } from '../lib/store';
+import { useAppDialog } from '../components/AppDialogProvider';
 import {
   RotateCcw,
   Trash2,
@@ -15,6 +16,7 @@ import {
 
 export default function TrashPage() {
   const { leads, recoverLeads, permanentDeleteLeads, currentUser } = useAppStore();
+  const { confirm } = useAppDialog();
 
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -52,9 +54,15 @@ export default function TrashPage() {
     setSelectedIds([]);
   };
 
-  const handleBulkPermanentDelete = () => {
+  const handleBulkPermanentDelete = async () => {
     if (!selectedIds.length) return;
-    if (window.confirm('Delete these records permanently? This cannot be undone.')) {
+    const ok = await confirm({
+      title: 'Empty Selected Trash Records',
+      message: `Permanently delete ${selectedIds.length} trashed lead record(s)? This cannot be undone.`,
+      confirmLabel: 'Delete Forever',
+      tone: 'danger',
+    });
+    if (ok) {
       permanentDeleteLeads(selectedIds);
       setSelectedIds([]);
     }
@@ -179,8 +187,14 @@ export default function TrashPage() {
                             <RotateCcw className="w-3 h-3" /> Restore
                           </button>
                           <button
-                            onClick={() => {
-                              if (window.confirm('Delete permanently?')) {
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: 'Delete Lead Permanently',
+                                message: `Permanently delete "${lead.name}"? This cannot be undone.`,
+                                confirmLabel: 'Delete Forever',
+                                tone: 'danger',
+                              });
+                              if (ok) {
                                 permanentDeleteLeads([lead.id]);
                               }
                             }}

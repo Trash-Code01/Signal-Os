@@ -1,10 +1,10 @@
 import React, { useState, useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../lib/store';
+import { useAppDialog } from '../components/AppDialogProvider';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES } from '../lib/constants';
 import { LeadContactBar } from '../components/LeadContactBar';
 import { getLeadContactSummary, getCrawledEmails, getSelectedEmails } from '../lib/leadHelpers';
-import { LeadDetailModal } from '../components/LeadDetailModal';
 import {
   Search,
   RotateCcw,
@@ -74,6 +74,8 @@ export default function LeadsPage() {
     sendSingleLeadOutreach,
     currentUser,
   } = useAppStore();
+  const navigate = useNavigate();
+  const { confirm } = useAppDialog();
 
   const [filters, setFilters] = useState<Filters>({
     ...EMPTY_FILTERS,
@@ -85,10 +87,6 @@ export default function LeadsPage() {
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
-
-  // Lead Detail / AI Outreach Editor Modal
-  const [inspectingLead, setInspectingLead] = useState<Lead | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -183,9 +181,15 @@ export default function LeadsPage() {
     showToast(`Moved ${selectedIds.length} leads to trash`);
   };
 
-  const handleBulkPermanentDelete = () => {
+  const handleBulkPermanentDelete = async () => {
     if (selectedIds.length === 0) return;
-    if (confirm(`Permanently delete ${selectedIds.length} leads? This cannot be undone.`)) {
+    const ok = await confirm({
+      title: 'Permanently Delete Leads',
+      message: `Permanently delete ${selectedIds.length} selected lead(s)? This action cannot be undone.`,
+      confirmLabel: 'Delete Permanently',
+      tone: 'danger',
+    });
+    if (ok) {
       permanentDeleteLeads(selectedIds);
       setSelectedIds([]);
       showToast(`Deleted ${selectedIds.length} leads permanently`);
@@ -519,10 +523,7 @@ export default function LeadsPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span
-                            onClick={() => {
-                              setInspectingLead(lead);
-                              setIsModalOpen(true);
-                            }}
+                            onClick={() => navigate(`/leads/${lead.id}`)}
                             className="font-bold text-slate-900 text-sm hover:text-blue-600 transition-colors cursor-pointer"
                           >
                             {lead.name}
@@ -561,14 +562,11 @@ export default function LeadsPage() {
                       </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          setInspectingLead(lead);
-                          setIsModalOpen(true);
-                        }}
+                        onClick={() => navigate(`/leads/${lead.id}`)}
                         className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg font-semibold transition flex items-center gap-1 cursor-pointer"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        <span>AI Edit & Outreach</span>
+                        <span>Open Lead Workspace</span>
                       </button>
 
                       <button
@@ -615,19 +613,6 @@ export default function LeadsPage() {
           )}
         </div>
       </section>
-
-      {/* SINGLE LEAD AI OUTREACH MODAL */}
-      <LeadDetailModal
-        lead={inspectingLead}
-        isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setInspectingLead(null);
-        }}
-        onSave={(updated) => {
-          setInspectingLead(updated);
-        }}
-      />
     </div>
   );
 }
