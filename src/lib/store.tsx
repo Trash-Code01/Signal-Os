@@ -208,32 +208,124 @@ interface AppStoreContextType {
 
 const AppStoreContext = createContext<AppStoreContextType | null>(null);
 
-const STORAGE_KEY_LEADS = 'signalos_v6_leads_v1';
-const STORAGE_KEY_CAMPAIGNS = 'signalos_v6_campaigns_v1';
+const STORAGE_KEY_LEADS = 'signalos_v8_leads';
+const STORAGE_KEY_CAMPAIGNS = 'signalos_v8_campaigns';
 const STORAGE_KEY_USERS = 'signalos_v6_users_v1';
 const STORAGE_KEY_CURRENT_USER = 'signalos_v6_cur_user_v1';
 const STORAGE_KEY_AUTH = 'signalos_v6_auth_v1';
-const STORAGE_KEY_DEALS = 'signalos_v6_deals_v1';
-const STORAGE_KEY_EMAIL_REPLIES = 'signalos_v7_imap_replies_v1';
-const STORAGE_KEY_CRM_CLIENTS = 'signalos_v6_crm_clients_v1';
-const STORAGE_KEY_CRM_TABLE_SHEETS = 'signalos_v6_crm_table_sheets_v1';
-const STORAGE_KEY_CRM_CUSTOM_PAGES = 'signalos_v6_crm_custom_pages_v1';
+const STORAGE_KEY_DEALS = 'signalos_v8_deals';
+const STORAGE_KEY_EMAIL_REPLIES = 'signalos_v8_imap_replies';
+const STORAGE_KEY_CRM_CLIENTS = 'signalos_v8_crm_clients';
+const STORAGE_KEY_CRM_TABLE_SHEETS = 'signalos_v8_crm_table_sheets';
+const STORAGE_KEY_CRM_CUSTOM_PAGES = 'signalos_v8_crm_custom_pages';
+
+const LEGACY_KEYS = {
+  leads: 'signalos_v6_leads_v1',
+  campaigns: 'signalos_v6_campaigns_v1',
+  deals: 'signalos_v6_deals_v1',
+  replies: 'signalos_v7_imap_replies_v1',
+  crmClients: 'signalos_v6_crm_clients_v1',
+  crmSheets: 'signalos_v6_crm_table_sheets_v1',
+  crmPages: 'signalos_v6_crm_custom_pages_v1',
+};
+
+const MOCK_LEAD_IDS = new Set<number>(INITIAL_LEADS.map((l) => l.id));
+const MOCK_CAMPAIGN_IDS = new Set<number>(INITIAL_CAMPAIGNS.map((c) => c.id));
+const MOCK_DEAL_IDS = new Set<string>(INITIAL_DEALS.map((d) => d.id));
+const MOCK_CRM_CLIENT_IDS = new Set<string>(INITIAL_CRM_CLIENTS.map((c) => c.id));
+
+function scopedKey(base: string, email?: string | null): string {
+  const clean = String(email || '').trim().toLowerCase() || 'default';
+  return `${base}::${clean}`;
+}
+
+function getInitialUserEmail(): string {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY_CURRENT_USER);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed?.email) return String(parsed.email).trim().toLowerCase();
+    }
+  } catch {}
+  return INITIAL_USER.email.toLowerCase();
+}
+
+function readLegacyCleaned<T>(legacyKey: string | undefined, fallback: T, cleanFn: (arr: any[]) => T): T {
+  if (!legacyKey) return fallback;
+  try {
+    const legacyRaw = localStorage.getItem(legacyKey);
+    if (!legacyRaw) return fallback;
+    const parsed = JSON.parse(legacyRaw);
+    if (!Array.isArray(parsed)) return fallback;
+    return cleanFn(parsed);
+  } catch {
+    return fallback;
+  }
+}
+
+function readScopedList<T>(
+  baseKey: string,
+  email: string,
+  fallback: T,
+  cleanFn: (arr: any[]) => T,
+  legacyKey?: string
+): T {
+  try {
+    const scopedRaw = localStorage.getItem(scopedKey(baseKey, email));
+    if (scopedRaw) {
+      const parsed = JSON.parse(scopedRaw);
+      if (Array.isArray(parsed)) return cleanFn(parsed);
+    }
+    if (legacyKey) {
+      return readLegacyCleaned(legacyKey, fallback, cleanFn);
+    }
+  } catch {}
+  return fallback;
+}
+
+function cleanCampaignList(raw: any[]): Campaign[] {
+  return raw.filter((c: any) => c && !MOCK_CAMPAIGN_IDS.has(Number(c.id)));
+}
+
+function cleanLeadList(raw: any[], savedCampaigns: Campaign[] = []): Lead[] {
+  const savedCampaignIds = new Set<number>(savedCampaigns.map((c) => Number(c.id)).filter(Boolean));
+  const cleaned = raw
+    .filter((l: any) => l && !MOCK_LEAD_IDS.has(Number(l.id)) && !isSyntheticFallbackLead(l))
+    .map((l: Lead) => {
+      if (
+        l?.campaign_id &&
+        !savedCampaignIds.has(l.campaign_id) &&
+        savedCampaignIds.has(l.campaign_id - 50000)
+      ) {
+        return { ...l, campaign_id: l.campaign_id - 50000 };
+      }
+      return l;
+    });
+  return dedupeLeadList(cleaned);
+}
+
+function cleanDealList(raw: any[]): DealItem[] {
+  return raw.filter((d: any) => d && !MOCK_DEAL_IDS.has(String(d.id)));
+}
+
+function cleanCrmClientList(raw: any[]): CrmClient[] {
+  return raw.filter((c: any) => c && !MOCK_CRM_CLIENT_IDS.has(String(c.id)));
+}
 
 export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const initialEmail = getInitialUserEmail();
+
   const [emailReplies, setEmailReplies] = useState<EmailReply[]>(() => {
     try {
       localStorage.removeItem('signalos_v6_email_replies_v1');
-      const saved = localStorage.getItem(STORAGE_KEY_EMAIL_REPLIES);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((r: any) => r?.source === 'imap');
-        }
-      }
-      return INITIAL_EMAIL_REPLIES;
-    } catch {
-      return INITIAL_EMAIL_REPLIES;
-    }
+    } catch {}
+    return readScopedList(
+      STORAGE_KEY_EMAIL_REPLIES,
+      initialEmail,
+      INITIAL_EMAIL_REPLIES,
+      (arr) => arr.filter((r: any) => r?.source === 'imap'),
+      LEGACY_KEYS.replies
+    );
   });
   const [isSyncingReplies, setIsSyncingReplies] = useState(false);
   const [repliesSyncError, setRepliesSyncError] = useState<string | null>(null);
@@ -242,71 +334,49 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     Array<{ mailbox: string; ok: boolean; total?: number; unseen?: number; error?: string }>
   >([]);
 
-  const [crmClients, setCrmClients] = useState<CrmClient[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CRM_CLIENTS);
-      return saved ? JSON.parse(saved) : INITIAL_CRM_CLIENTS;
-    } catch {
-      return INITIAL_CRM_CLIENTS;
-    }
-  });
+  const [crmClients, setCrmClients] = useState<CrmClient[]>(() =>
+    readScopedList(STORAGE_KEY_CRM_CLIENTS, initialEmail, [], cleanCrmClientList, LEGACY_KEYS.crmClients)
+  );
 
-  const [crmTableSheets, setCrmTableSheets] = useState<CrmTableSheet[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CRM_TABLE_SHEETS);
-      return saved ? JSON.parse(saved) : INITIAL_CRM_TABLE_SHEETS;
-    } catch {
-      return INITIAL_CRM_TABLE_SHEETS;
-    }
-  });
+  const [crmTableSheets, setCrmTableSheets] = useState<CrmTableSheet[]>(() =>
+    readScopedList(
+      STORAGE_KEY_CRM_TABLE_SHEETS,
+      initialEmail,
+      INITIAL_CRM_TABLE_SHEETS,
+      (arr) => arr,
+      LEGACY_KEYS.crmSheets
+    )
+  );
 
-  const [crmCustomPages, setCrmCustomPages] = useState<CrmCustomPage[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CRM_CUSTOM_PAGES);
-      return saved ? JSON.parse(saved) : INITIAL_CRM_CUSTOM_PAGES;
-    } catch {
-      return INITIAL_CRM_CUSTOM_PAGES;
-    }
-  });
+  const [crmCustomPages, setCrmCustomPages] = useState<CrmCustomPage[]>(() =>
+    readScopedList(
+      STORAGE_KEY_CRM_CUSTOM_PAGES,
+      initialEmail,
+      INITIAL_CRM_CUSTOM_PAGES,
+      (arr) => arr,
+      LEGACY_KEYS.crmPages
+    )
+  );
+
+  const [campaigns, setCampaigns] = useState<Campaign[]>(() =>
+    readScopedList(STORAGE_KEY_CAMPAIGNS, initialEmail, [], cleanCampaignList, LEGACY_KEYS.campaigns)
+  );
 
   const [leads, setLeads] = useState<Lead[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_LEADS);
-      const parsed = saved ? JSON.parse(saved) : INITIAL_LEADS;
-      if (!Array.isArray(parsed)) return INITIAL_LEADS;
-
-      const savedCampaignsRaw = localStorage.getItem(STORAGE_KEY_CAMPAIGNS);
-      const savedCampaignIds = new Set<number>(
-        (savedCampaignsRaw ? JSON.parse(savedCampaignsRaw) : INITIAL_CAMPAIGNS)
-          .map((c: any) => Number(c?.id))
-          .filter(Boolean)
-      );
-
-      const repaired = parsed
-        .filter((l: Lead) => !isSyntheticFallbackLead(l))
-        .map((l: Lead) => {
-          if (
-            l?.campaign_id &&
-            !savedCampaignIds.has(l.campaign_id) &&
-            savedCampaignIds.has(l.campaign_id - 50000)
-          ) {
-            return { ...l, campaign_id: l.campaign_id - 50000 };
-          }
-          return l;
-        });
-      return dedupeLeadList(repaired);
-    } catch {
-      return INITIAL_LEADS;
-    }
-  });
-
-  const [campaigns, setCampaigns] = useState<Campaign[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_CAMPAIGNS);
-      return saved ? JSON.parse(saved) : INITIAL_CAMPAIGNS;
-    } catch {
-      return INITIAL_CAMPAIGNS;
-    }
+    const activeCampaigns = readScopedList<Campaign[]>(
+      STORAGE_KEY_CAMPAIGNS,
+      initialEmail,
+      [],
+      cleanCampaignList,
+      LEGACY_KEYS.campaigns
+    );
+    return readScopedList(
+      STORAGE_KEY_LEADS,
+      initialEmail,
+      [],
+      (arr) => cleanLeadList(arr, activeCampaigns),
+      LEGACY_KEYS.leads
+    );
   });
 
   const [users, setUsers] = useState<Account[]>(() => {
@@ -338,35 +408,11 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const [providers] = useState<ProviderHealth[]>(INITIAL_PROVIDERS);
 
-  const [deals, setDeals] = useState<DealItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY_DEALS);
-      return saved ? JSON.parse(saved) : INITIAL_DEALS;
-    } catch {
-      return INITIAL_DEALS;
-    }
-  });
+  const [deals, setDeals] = useState<DealItem[]>(() =>
+    readScopedList(STORAGE_KEY_DEALS, initialEmail, [], cleanDealList, LEGACY_KEYS.deals)
+  );
 
-  const [dispatchLogs, setDispatchLogs] = useState<DispatchLogItem[]>([
-    {
-      id: 'init-1',
-      timestamp: '10:45:12',
-      channel: 'smtp',
-      leadName: 'System Baseline',
-      targetAddress: 'smtp.hostinger.com:465',
-      status: 'sent',
-      detail: 'Hostinger Multi-Mailbox Pool Verified: 4 mailboxes online with SSL',
-    },
-    {
-      id: 'init-2',
-      timestamp: '10:45:18',
-      channel: 'whatsapp',
-      leadName: 'India WhatsApp Runner',
-      targetAddress: 'web.whatsapp.com',
-      status: 'queued',
-      detail: 'pywhatkit daemon ready (35–65s human anti-ban jitter active)',
-    },
-  ]);
+  const [dispatchLogs, setDispatchLogs] = useState<DispatchLogItem[]>([]);
 
   // Gemini AI Key & Credit Status State
   const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() => {
@@ -436,22 +482,27 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
-  // Sync to localStorage
+  const activeEmail = currentUser.email.trim().toLowerCase() || 'default';
+  const loadedEmailRef = useRef<string>(activeEmail);
+
+  // Sync workspace state to per-account localStorage cleanly
   useEffect(() => {
+    if (loadedEmailRef.current !== activeEmail) return;
     try {
-      localStorage.setItem(STORAGE_KEY_LEADS, JSON.stringify(leads));
+      localStorage.setItem(scopedKey(STORAGE_KEY_LEADS, activeEmail), JSON.stringify(leads));
     } catch (e) {
       console.warn('Failed saving leads to localStorage', e);
     }
-  }, [leads]);
+  }, [leads, activeEmail]);
 
   useEffect(() => {
+    if (loadedEmailRef.current !== activeEmail) return;
     try {
-      localStorage.setItem(STORAGE_KEY_CAMPAIGNS, JSON.stringify(campaigns));
+      localStorage.setItem(scopedKey(STORAGE_KEY_CAMPAIGNS, activeEmail), JSON.stringify(campaigns));
     } catch (e) {
       console.warn('Failed saving campaigns to localStorage', e);
     }
-  }, [campaigns]);
+  }, [campaigns, activeEmail]);
 
   useEffect(() => {
     try {
@@ -470,44 +521,76 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [currentUser]);
 
   useEffect(() => {
+    if (loadedEmailRef.current !== activeEmail) return;
     try {
-      localStorage.setItem(STORAGE_KEY_DEALS, JSON.stringify(deals));
+      localStorage.setItem(scopedKey(STORAGE_KEY_DEALS, activeEmail), JSON.stringify(deals));
     } catch (e) {
       console.warn('Failed saving deals to localStorage', e);
     }
-  }, [deals]);
+  }, [deals, activeEmail]);
 
   useEffect(() => {
+    if (loadedEmailRef.current !== activeEmail) return;
     try {
-      localStorage.setItem(STORAGE_KEY_EMAIL_REPLIES, JSON.stringify(emailReplies));
+      localStorage.setItem(scopedKey(STORAGE_KEY_EMAIL_REPLIES, activeEmail), JSON.stringify(emailReplies));
     } catch (e) {
       console.warn('Failed saving email replies to localStorage', e);
     }
-  }, [emailReplies]);
+  }, [emailReplies, activeEmail]);
 
   useEffect(() => {
+    if (loadedEmailRef.current !== activeEmail) return;
     try {
-      localStorage.setItem(STORAGE_KEY_CRM_CLIENTS, JSON.stringify(crmClients));
+      localStorage.setItem(scopedKey(STORAGE_KEY_CRM_CLIENTS, activeEmail), JSON.stringify(crmClients));
     } catch (e) {
       console.warn('Failed saving CRM clients to localStorage', e);
     }
-  }, [crmClients]);
+  }, [crmClients, activeEmail]);
 
   useEffect(() => {
+    if (loadedEmailRef.current !== activeEmail) return;
     try {
-      localStorage.setItem(STORAGE_KEY_CRM_TABLE_SHEETS, JSON.stringify(crmTableSheets));
+      localStorage.setItem(scopedKey(STORAGE_KEY_CRM_TABLE_SHEETS, activeEmail), JSON.stringify(crmTableSheets));
     } catch (e) {
       console.warn('Failed saving CRM table sheets to localStorage', e);
     }
-  }, [crmTableSheets]);
+  }, [crmTableSheets, activeEmail]);
 
   useEffect(() => {
+    if (loadedEmailRef.current !== activeEmail) return;
     try {
-      localStorage.setItem(STORAGE_KEY_CRM_CUSTOM_PAGES, JSON.stringify(crmCustomPages));
+      localStorage.setItem(scopedKey(STORAGE_KEY_CRM_CUSTOM_PAGES, activeEmail), JSON.stringify(crmCustomPages));
     } catch (e) {
       console.warn('Failed saving CRM custom pages to localStorage', e);
     }
-  }, [crmCustomPages]);
+  }, [crmCustomPages, activeEmail]);
+
+  // Reload isolated per-account workspace whenever active user email switches
+  useEffect(() => {
+    if (loadedEmailRef.current === activeEmail) return;
+    loadedEmailRef.current = activeEmail;
+    const nextCampaigns = readScopedList(STORAGE_KEY_CAMPAIGNS, activeEmail, [], cleanCampaignList);
+    setCampaigns(nextCampaigns);
+    setLeads(
+      readScopedList(STORAGE_KEY_LEADS, activeEmail, [], (arr) => cleanLeadList(arr, nextCampaigns))
+    );
+    setDeals(readScopedList(STORAGE_KEY_DEALS, activeEmail, [], cleanDealList));
+    setCrmClients(readScopedList(STORAGE_KEY_CRM_CLIENTS, activeEmail, [], cleanCrmClientList));
+    setCrmTableSheets(
+      readScopedList(STORAGE_KEY_CRM_TABLE_SHEETS, activeEmail, INITIAL_CRM_TABLE_SHEETS, (arr) => arr)
+    );
+    setCrmCustomPages(
+      readScopedList(STORAGE_KEY_CRM_CUSTOM_PAGES, activeEmail, INITIAL_CRM_CUSTOM_PAGES, (arr) => arr)
+    );
+    setEmailReplies(
+      readScopedList(
+        STORAGE_KEY_EMAIL_REPLIES,
+        activeEmail,
+        INITIAL_EMAIL_REPLIES,
+        (arr) => arr.filter((r: any) => r?.source === 'imap')
+      )
+    );
+  }, [activeEmail]);
 
   const addCrmClient = useCallback((clientData: Omit<CrmClient, 'id' | 'created_at' | 'updated_at'>): CrmClient => {
     const today = new Date().toISOString().split('T')[0];
@@ -927,6 +1010,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       try {
         localStorage.setItem(STORAGE_KEY_CURRENT_USER, JSON.stringify(finalUser));
         localStorage.setItem(STORAGE_KEY_AUTH, 'true');
+        Object.values(LEGACY_KEYS).forEach((k) => {
+          localStorage.removeItem(k);
+        });
       } catch (e) {
         console.warn('Failed saving auth state to localStorage', e);
       }
