@@ -47,10 +47,27 @@ import { getLiveScreenshotCandidates } from './leadHelpers';
 import { getInSoftwareApiConfig } from './apiConfig';
 import {
   dedupeLeadList,
-  buildUniqueLeadsForCampaign,
   mapDiscoveredBusinessesToLeads,
   type DiscoveredBusinessInput,
 } from './leadDedupe';
+
+function isSyntheticFallbackLead(lead: Partial<Lead> | null | undefined): boolean {
+  if (!lead) return false;
+  if (
+    lead.primary_problem ===
+      'Zero verified website presence on file; operates through offline directories and word-of-mouth.' &&
+    lead.recommended_offer === 'Turnkey DTC Digital Storefront & Automated Booking Engine'
+  ) {
+    return true;
+  }
+  const emails = [lead.crawl_email, lead.personal_email, ...(lead.crawled_emails || [])]
+    .filter(Boolean)
+    .map((e) => String(e).toLowerCase());
+  if (emails.some((e) => /-(?:restaurants-cafes|clinics-healthcare|hvac-contractors|roofing-solar|b2b-manufacturing|real-estate|wedding-banquets|gyms-fitness|car-rental)-.+-\d+\./.test(e))) {
+    return true;
+  }
+  return false;
+}
 
 function getActiveMailboxPool(): string[] {
   try {
@@ -265,16 +282,18 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           .filter(Boolean)
       );
 
-      const repaired = parsed.map((l: Lead) => {
-        if (
-          l?.campaign_id &&
-          !savedCampaignIds.has(l.campaign_id) &&
-          savedCampaignIds.has(l.campaign_id - 50000)
-        ) {
-          return { ...l, campaign_id: l.campaign_id - 50000 };
-        }
-        return l;
-      });
+      const repaired = parsed
+        .filter((l: Lead) => !isSyntheticFallbackLead(l))
+        .map((l: Lead) => {
+          if (
+            l?.campaign_id &&
+            !savedCampaignIds.has(l.campaign_id) &&
+            savedCampaignIds.has(l.campaign_id - 50000)
+          ) {
+            return { ...l, campaign_id: l.campaign_id - 50000 };
+          }
+          return l;
+        });
       return dedupeLeadList(repaired);
     } catch {
       return INITIAL_LEADS;
@@ -1074,16 +1093,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const realLeads = mapDiscoveredBusinessesToLeads(discoveredItems, newCampaign, currentSnapshot, {
         senderName: senderLabel,
       });
-      const remainingTarget = Math.max(0, requestedTarget - realLeads.length);
-      const fallbackLeads =
-        remainingTarget > 0
-          ? buildUniqueLeadsForCampaign(
-              { ...newCampaign, target: remainingTarget },
-              [...realLeads, ...currentSnapshot],
-              { senderName: senderLabel, seedOffset: 50000 }
-            )
-          : [];
-      const cleanBatch = dedupeLeadList([...realLeads, ...fallbackLeads], currentSnapshot);
+      const cleanBatch = dedupeLeadList(realLeads, currentSnapshot);
 
       setLeads((prev) => [...dedupeLeadList(cleanBatch, prev), ...prev]);
 
@@ -1186,6 +1196,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 data?.site_audit?.key_observations?.[0] || l.detected_ui_ux_gap,
               social_profiles: existingSocials,
               crawled_emails: mergedEmails,
+              primary_phone: l.primary_phone || data?.phone || '',
+              listing_phone: l.listing_phone || data?.phone || '',
+              crawl_phone: l.crawl_phone || data?.phone || '',
+              all_phones: l.all_phones?.length ? l.all_phones : data?.phone ? [data.phone] : [],
             };
           })
         );
@@ -1226,30 +1240,14 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const completeCampaign = useCallback((id: number) => {
-    // Mark the campaign as completed
     setCampaigns((prev) =>
       prev.map((c) => {
         if (c.id !== id) return c;
-        return { ...c, status: 'completed', progress: c.target };
+        const realCount = leadsRef.current.filter((l) => l.campaign_id === id && !l.deleted_at).length;
+        return { ...c, status: 'completed', progress: realCount };
       })
     );
-
-    // Generate strictly deduplicated leads for the campaign if it has none yet
-    const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
-    setLeads((prevLeads) => {
-      const existing = prevLeads.filter((l) => l.campaign_id === id && !l.deleted_at);
-      if (existing.length > 0) return prevLeads; // already has leads
-
-      const camp = campaigns.find((c) => c.id === id);
-      if (!camp) return prevLeads;
-
-      const newLeads = buildUniqueLeadsForCampaign(camp, prevLeads, {
-        senderName: senderLabel,
-      });
-      const cleanBatch = dedupeLeadList(newLeads, prevLeads);
-      return [...cleanBatch, ...prevLeads];
-    });
-  }, [campaigns, currentUser]);
+  }, []);
 
   const getLead = useCallback(
     (id: number) => {

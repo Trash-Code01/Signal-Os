@@ -430,10 +430,11 @@ function extractMainInternalLinks(html = '', baseUrl = '') {
 
     let priority = 10;
     if (/\/blog\/|\/news\/|\/article\/|\/tag\/|\/category\//i.test(resolved.pathname)) priority = 2;
+    else if (/contact|reach-us|get-in-touch/i.test(combo)) priority = 101;
     else if (/doctor|dentist|provider|team|staff|about|story|history/i.test(combo)) priority = 100;
     else if (/service|treatment|procedure|menu|food|product|catalog|offer|capabilit/i.test(combo)) priority = 95;
     else if (/book|appoint|consult|schedule|reserv|order|cater|event|quote|rfq/i.test(combo)) priority = 92;
-    else if (/contact|location|hours/i.test(combo)) priority = 80;
+    else if (/location|hours/i.test(combo)) priority = 80;
     else if (resolved.pathname.split('/').filter(Boolean).length <= 2) priority = 40;
 
     candidates.push({
@@ -636,7 +637,8 @@ export async function findBusinessWebsite(name, city = '', industryId = '', subI
       if (norm) candidateUrls.add(norm);
     }
     for (const m of bingHtml.matchAll(/href=["'](https?:\/\/[^"']+)["']/gi)) {
-      candidateUrls.add(m[1]);
+      const decodedUrl = decodeBingTargetUrl(m[1]);
+      if (decodedUrl) candidateUrls.add(decodedUrl);
     }
   }
 
@@ -813,8 +815,69 @@ export async function gatherOnlineBusinessResearch({
   };
 }
 
-function extractSocialAndContactsFromHtml(html = '') {
+function decodeCfEmail(hex = '') {
+  try {
+    const clean = String(hex || '').trim();
+    if (!/^[0-9a-fA-F]{4,}$/.test(clean)) return null;
+    const key = parseInt(clean.slice(0, 2), 16);
+    let out = '';
+    for (let i = 2; i + 1 < clean.length; i += 2) {
+      out += String.fromCharCode(parseInt(clean.slice(i, i + 2), 16) ^ key);
+    }
+    return out.includes('@') ? out.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+const SCRAPE_EXCLUDED_EMAIL_DOMAINS = new Set([
+  'example.com', 'example.org', 'example.net', 'domain.com', 'email.com',
+  'test.com', 'yourdomain.com', 'yoursite.com', 'company.com', 'business.com',
+  'sentry.io', 'wixpress.com', 'wix.com', 'squarespace.com', 'wordpress.org',
+  'wordpress.com', 'godaddy.com', 'secureserver.net', 'toasttab.com',
+  'chownow.com', 'bentobox.com', 'getbento.com', 'opentable.com', 'resy.com',
+  'doordash.com', 'ubereats.com', 'grubhub.com', 'shopify.com', 'myshopify.com',
+  'schema.org', 'w3.org', 'google.com', 'gstatic.com', 'facebook.com',
+]);
+
+const SCRAPE_EXCLUDED_LOCAL_PARTS = new Set([
+  'noreply', 'no-reply', 'donotreply', 'do-not-reply', 'mailer-daemon',
+  'postmaster', 'user', 'example', 'yourname', 'name', 'filler', 'placeholder',
+]);
+
+function isCandidateEmailClean(raw = '') {
+  let clean = decodeHtmlEntities(String(raw || ''))
+    .trim()
+    .toLowerCase()
+    .replace(/^mailto:/i, '')
+    .split('?')[0]
+    .replace(/^%20+|%20+$/gi, '')
+    .replace(/^[<>"'.,;:\s]+|[<>"'.,;:\s]+$/g, '');
+  try {
+    clean = decodeURIComponent(clean).trim().toLowerCase();
+  } catch {}
+  if (!clean || !clean.includes('@') || clean.length > 254 || clean.includes('..')) return null;
+  if (/\.(png|jpg|jpeg|svg|webp|gif|ico|pdf|css|js)$/i.test(clean)) return null;
+  const [local, domain] = clean.split('@');
+  if (!local || !domain || !domain.includes('.')) return null;
+  if (SCRAPE_EXCLUDED_LOCAL_PARTS.has(local)) return null;
+  if (SCRAPE_EXCLUDED_EMAIL_DOMAINS.has(domain)) return null;
+  return clean;
+}
+
+function getRootDomain(hostOrUrl = '') {
+  try {
+    const h = hostOrUrl.includes('://') ? new URL(hostOrUrl).hostname : String(hostOrUrl);
+    const parts = h.toLowerCase().replace(/^www\./, '').split('.');
+    return parts.length >= 2 ? parts.slice(-2).join('.') : h.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function extractSocialAndContactsFromHtml(html = '', siteUrl = '') {
   const cleanHtml = String(html || '');
+  const siteRootDomain = getRootDomain(siteUrl);
 
   const matchSocial = (regex, ignoredSegments = []) => {
     const matches = cleanHtml.match(regex) || [];
@@ -845,30 +908,86 @@ function extractSocialAndContactsFromHtml(html = '') {
   );
 
   const emailMatches = new Set();
-  const mailtoRegex = /mailto:([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/gi;
+  const addEmail = (raw) => {
+    const valid = isCandidateEmailClean(raw);
+    if (valid) emailMatches.add(valid);
+  };
+
+  // 1. Direct mailto links (with HTML entity + URL-encoding decoding)
+  const mailtoRegex = /mailto:([^"'<>?\s]+)/gi;
   let m;
   while ((m = mailtoRegex.exec(cleanHtml)) !== null) {
-    const em = m[1].toLowerCase();
-    if (!/\.(png|jpg|jpeg|svg|webp|gif)$/i.test(em) && !em.includes('example.com')) {
-      emailMatches.add(em);
+    addEmail(m[1]);
+  }
+
+  // 2. Cloudflare obfuscated emails (data-cfemail & /cdn-cgi/l/email-protection#)
+  for (const cf of cleanHtml.matchAll(/data-cfemail=["']([0-9a-fA-F]+)["']/gi)) {
+    const decoded = decodeCfEmail(cf[1]);
+    if (decoded) addEmail(decoded);
+  }
+  for (const cf of cleanHtml.matchAll(/\/cdn-cgi\/l\/email-protection#([0-9a-fA-F]+)/gi)) {
+    const decoded = decodeCfEmail(cf[1]);
+    if (decoded) addEmail(decoded);
+  }
+
+  // 3. Structured JSON-LD business contact fields ("email", "telephone")
+  let structuredPhone = '';
+  for (const ld of cleanHtml.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    const block = ld[1] || '';
+    for (const em of block.matchAll(/"email"\s*:\s*"([^"]+)"/gi)) {
+      addEmail(em[1]);
+    }
+    if (!structuredPhone) {
+      const telMatch = block.match(/"telephone"\s*:\s*"([^"]+)"/i);
+      if (telMatch?.[1]) structuredPhone = telMatch[1].trim();
     }
   }
-  // Also extract visible email patterns inside HTML body text
-  const textWithoutScripts = cleanHtml
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ');
+
+  // 4. Visible body text emails (with &#64; entity normalization)
+  const textWithoutScripts = decodeHtmlEntities(
+    cleanHtml
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&#0*64;|&#x0*40;/gi, '@')
+      .replace(/&#0*46;|&#x0*2e;/gi, '.')
+  );
   const textEmailRegex = /\b[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\b/g;
   while ((m = textEmailRegex.exec(textWithoutScripts)) !== null) {
-    const em = m[0].toLowerCase();
-    if (!/\.(png|jpg|jpeg|svg|webp|gif|css|js)$/i.test(em) && !em.includes('example.com')) {
-      emailMatches.add(em);
-    }
+    addEmail(m[0]);
+  }
+
+  // Rank same-domain business emails first, then common webmail, then other domains
+  const WEBMAIL = new Set(['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com', 'aol.com']);
+  const sortedEmails = Array.from(emailMatches).sort((a, b) => {
+    const aDomain = getRootDomain(a.split('@')[1]);
+    const bDomain = getRootDomain(b.split('@')[1]);
+    const aScore = aDomain === siteRootDomain ? 3 : WEBMAIL.has(aDomain) ? 2 : 1;
+    const bScore = bDomain === siteRootDomain ? 3 : WEBMAIL.has(bDomain) ? 2 : 1;
+    return bScore - aScore;
+  });
+
+  // Extract phone from tel: links, JSON-LD, or visible text
+  let phone = '';
+  const telHref = cleanHtml.match(/href=["']tel:([^"']+)["']/i)?.[1];
+  if (telHref) {
+    const cleanedTel = decodeURIComponent(telHref).replace(/[^\d+\-().\s]/g, '').trim();
+    if (cleanedTel.replace(/\D/g, '').length >= 7) phone = cleanedTel;
+  }
+  if (!phone && structuredPhone && structuredPhone.replace(/\D/g, '').length >= 7) {
+    phone = structuredPhone;
+  }
+  if (!phone) {
+    const visiblePhone = textWithoutScripts.match(
+      /(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/
+    );
+    if (visiblePhone?.[0]) phone = visiblePhone[0].trim();
   }
 
   return {
     socials: { instagram, facebook, linkedin, twitter },
-    emails: Array.from(emailMatches).slice(0, 8),
+    emails: sortedEmails.slice(0, 10),
+    phone,
   };
 }
 
@@ -966,7 +1085,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
   }
 
   const profile = getIndustryProfile(options.industry || options.industry_stack_id || '', options.sub_industry || '');
-  const timeoutMs = Number(options.timeoutMs || 3400);
+  const timeoutMs = Number(options.timeoutMs || 4200);
   const maxPages = Math.min(Math.max(1, Number(options.maxPages || 6)), 8);
 
   const fetchHtml = async (url, ms) => {
@@ -982,7 +1101,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
       const ctype = res.headers.get('content-type') || '';
       let html = '';
       if (ctype.includes('text/html') && res.status < 400) {
-        html = (await res.text()).slice(0, 220000);
+        html = (await res.text()).slice(0, 900000);
       }
       return { ok: true, status: res.status, finalUrl: res.url || url, html };
     } catch (err) {
@@ -998,7 +1117,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
 
   let homeRes = firstHomeRes;
   if (!homeRes.ok && normalized.startsWith('https://')) {
-    homeRes = await fetchHtml(normalized.replace(/^https:\/\//i, 'http://'), 2400);
+    homeRes = await fetchHtml(normalized.replace(/^https:\/\//i, 'http://'), 2800);
   }
   if (!homeRes.ok) {
     return {
@@ -1010,7 +1129,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
   }
 
   const finalHomeUrl = homeRes.finalUrl || normalized;
-  const homeContacts = extractSocialAndContactsFromHtml(homeRes.html);
+  const homeContacts = extractSocialAndContactsFromHtml(homeRes.html, finalHomeUrl);
   const homeSignals = extractPageSignals(homeRes.html, finalHomeUrl, profile);
 
   const capturedPages = [
@@ -1060,6 +1179,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
 
   const allEmails = new Set(homeContacts.emails);
   const mergedSocials = { ...homeContacts.socials };
+  let extractedPhone = homeContacts.phone || '';
   const allPdfs = new Set(homeSignals.pdfUrls);
   const allCtaButtons = new Set(homeSignals.ctaButtons);
   const doctorPagesMissingBooking = [];
@@ -1084,7 +1204,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
   if (subLinks.length > 0) {
     const subResults = await Promise.allSettled(
       subLinks.map(async (link) => {
-        const res = await fetchHtml(link.url, 2400);
+        const res = await fetchHtml(link.url, 3200);
         return { link, res };
       })
     );
@@ -1094,9 +1214,10 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
       const { link, res } = r.value;
       const pageUrl = res.finalUrl || link.url;
       const subSignals = extractPageSignals(res.html, pageUrl, profile);
-      const subContacts = extractSocialAndContactsFromHtml(res.html);
+      const subContacts = extractSocialAndContactsFromHtml(res.html, pageUrl);
 
       subContacts.emails.forEach((e) => allEmails.add(e));
+      if (!extractedPhone && subContacts.phone) extractedPhone = subContacts.phone;
       if (!mergedSocials.instagram && subContacts.socials.instagram) mergedSocials.instagram = subContacts.socials.instagram;
       if (!mergedSocials.facebook && subContacts.socials.facebook) mergedSocials.facebook = subContacts.socials.facebook;
       if (!mergedSocials.linkedin && subContacts.socials.linkedin) mergedSocials.linkedin = subContacts.socials.linkedin;
@@ -1190,6 +1311,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
     finalUrl: finalHomeUrl,
     socials: mergedSocials,
     emails: verifiedEmails.slice(0, 8),
+    phone: extractedPhone || '',
     rejected_emails: rejectedEmails,
     captured_pages: capturedPages,
     site_audit,
@@ -1202,6 +1324,165 @@ function hasViewportMetaSafe(signals) {
 
 export async function verifyAndCrawlWebsite(rawUrl, timeoutMs = 2800, options = {}) {
   return crawlWebsiteMainPages(rawUrl, { timeoutMs, maxPages: 6, ...options });
+}
+
+const STACK_OSM_TAGS = {
+  restaurants_dining: ['amenity:restaurant', 'amenity:cafe'],
+  hospitality: ['amenity:restaurant', 'amenity:cafe'],
+  clinics_healthcare: ['amenity:dentist', 'amenity:clinic', 'amenity:doctors'],
+  healthcare: ['amenity:dentist', 'amenity:clinic', 'amenity:doctors'],
+  gyms_fitness: ['leisure:fitness_centre'],
+  fitness: ['leisure:fitness_centre'],
+};
+
+async function geocodeCityCoordinates(city, country = '', expectedCountryCode = '') {
+  const cleanCity = String(city || '').trim();
+  if (!cleanCity) return null;
+
+  // 1. Fast Open-Meteo geocoder (~1-2s, no aggressive IP throttling)
+  try {
+    const omUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cleanCity)}&count=10&language=en&format=json`;
+    const omRes = await fetch(omUrl, { signal: AbortSignal.timeout(3500) });
+    if (omRes.ok) {
+      const omData = await omRes.json();
+      const results = Array.isArray(omData?.results) ? omData.results : [];
+      const match =
+        (expectedCountryCode
+          ? results.find((r) => String(r?.country_code || '').toUpperCase() === expectedCountryCode)
+          : null) || results[0];
+      if (match?.latitude != null && match?.longitude != null) {
+        return { lat: Number(match.latitude), lon: Number(match.longitude) };
+      }
+    }
+  } catch {}
+
+  // 2. Fallback to Photon city lookup
+  try {
+    const query = [cleanCity, country].filter(Boolean).join(', ');
+    const pRes = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=6`,
+      { headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' }, signal: AbortSignal.timeout(5500) }
+    );
+    if (pRes.ok) {
+      const pData = await pRes.json();
+      const feats = Array.isArray(pData?.features) ? pData.features : [];
+      const hit =
+        (expectedCountryCode
+          ? feats.find((f) => String(f?.properties?.countrycode || '').toUpperCase() === expectedCountryCode)
+          : null) || feats[0];
+      const coords = hit?.geometry?.coordinates;
+      if (Array.isArray(coords) && coords.length >= 2) {
+        return { lat: Number(coords[1]), lon: Number(coords[0]) };
+      }
+    }
+  } catch {}
+
+  // 3. Fallback to Nominatim search
+  try {
+    const query = [cleanCity, country].filter(Boolean).join(', ');
+    const nRes = await fetch(
+      `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=3`,
+      { headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' }, signal: AbortSignal.timeout(5000) }
+    );
+    if (nRes.ok) {
+      const nData = await nRes.json();
+      if (nData?.[0]?.lat && nData?.[0]?.lon) {
+        return { lat: Number(nData[0].lat), lon: Number(nData[0].lon) };
+      }
+    }
+  } catch {}
+
+  return null;
+}
+
+async function fetchOsmBatchTags(features = []) {
+  const byKey = new Map();
+  const nodeIds = [];
+  const wayIds = [];
+  const relIds = [];
+
+  for (const f of features) {
+    const p = f?.properties || {};
+    if (!p.osm_id || !p.osm_type) continue;
+    if (p.osm_type === 'N') nodeIds.push(p.osm_id);
+    else if (p.osm_type === 'W') wayIds.push(p.osm_id);
+    else if (p.osm_type === 'R') relIds.push(p.osm_id);
+  }
+
+  const chunkedFetch = async (ids, kind, prefix) => {
+    const chunks = [];
+    for (let i = 0; i < ids.length; i += 50) {
+      chunks.push(ids.slice(i, i + 50));
+    }
+    await Promise.allSettled(
+      chunks.map(async (group) => {
+        const url = `https://api.openstreetmap.org/api/0.6/${kind}.json?${kind}=${group.join(',')}`;
+        const r = await fetch(url, {
+          headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!r.ok) return;
+        const data = await r.json();
+        for (const el of data?.elements || []) {
+          const tags = el?.tags || {};
+          byKey.set(`${prefix}${el.id}`, {
+            osm_type: kind.slice(0, -1),
+            osm_id: el.id,
+            name: tags.name || tags['name:en'] || '',
+            lat: el.lat ?? null,
+            lon: el.lon ?? null,
+            extratags: tags,
+            address: {
+              house_number: tags['addr:housenumber'] || '',
+              road: tags['addr:street'] || '',
+              neighbourhood: tags['addr:suburb'] || tags['addr:neighbourhood'] || '',
+              city: tags['addr:city'] || '',
+              state: tags['addr:state'] || '',
+            },
+          });
+        }
+      })
+    );
+  };
+
+  await Promise.all([
+    chunkedFetch(nodeIds, 'nodes', 'N'),
+    chunkedFetch(wayIds, 'ways', 'W'),
+    chunkedFetch(relIds, 'relations', 'R'),
+  ]);
+
+  // Nominatim lookup fallback only for any features missed by OSM v0.6 API
+  const missingIds = features
+    .map((f) => `${f.properties.osm_type}${f.properties.osm_id}`)
+    .filter((k) => !byKey.has(k));
+  if (missingIds.length > 0) {
+    const nomChunks = [];
+    for (let i = 0; i < missingIds.length; i += 50) {
+      nomChunks.push(missingIds.slice(i, i + 50).join(','));
+    }
+    const nomResults = await Promise.allSettled(
+      nomChunks.map(async (osmIds) => {
+        const nomRes = await fetch(
+          `https://nominatim.openstreetmap.org/lookup?osm_ids=${osmIds}&format=json&extratags=1&addressdetails=1`,
+          { headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' }, signal: AbortSignal.timeout(4500) }
+        );
+        if (!nomRes.ok) return [];
+        return nomRes.json();
+      })
+    );
+    for (const res of nomResults) {
+      if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue;
+      for (const item of res.value) {
+        const typePrefix =
+          item.osm_type === 'node' ? 'N' : item.osm_type === 'way' ? 'W' : item.osm_type === 'relation' ? 'R' : '';
+        if (typePrefix && item.osm_id) {
+          byKey.set(`${typePrefix}${item.osm_id}`, item);
+        }
+      }
+    }
+  }
+
+  return byKey;
 }
 
 export async function discoverLiveBusinesses(params = {}) {
@@ -1233,11 +1514,11 @@ export async function discoverLiveBusinesses(params = {}) {
     )
   );
 
-  // Build keyword list (sub-industry takes top priority so "Dental" searches dentist/dental clinic first)
+  // Build keyword list (sub-industry takes top priority)
   let kwList = [];
   if (subIndustry) {
     kwList.push(subIndustry);
-    if (!/clinic|company|service|shop|store/i.test(subIndustry)) {
+    if (!/clinic|company|service|shop|store|restaurant|cafe/i.test(subIndustry)) {
       kwList.push(`${subIndustry} clinic`);
     }
   }
@@ -1264,26 +1545,49 @@ export async function discoverLiveBusinesses(params = {}) {
   }
   if (kwList.length === 0) kwList = ['business'];
 
+  // 0. Geocode each target city first so Photon searches INSIDE the target city instead of matching worldwide street/cafe names
+  const cityCoordsEntries = await Promise.all(
+    targetCities.map(async (c) => [c, await geocodeCityCoordinates(c, country, expectedCountryCode)])
+  );
+  const cityCoordsMap = new Map(cityCoordsEntries);
+  const osmTagsForStack = STACK_OSM_TAGS[industryKey] || [];
+
   // Round-robin interleave queries across ALL target cities so every city gets equal coverage
   const querySpecs = [];
   const maxQueries = Math.min(12, Math.max(6, targetCities.length * 3));
   for (let kIdx = 0; kIdx < kwList.length && querySpecs.length < maxQueries; kIdx++) {
     for (const city of targetCities) {
       if (querySpecs.length >= maxQueries) break;
-      querySpecs.push({ query: `${kwList[kIdx]} ${city}`, targetCity: city });
+      const coords = cityCoordsMap.get(city);
+      const osmTag = osmTagsForStack.length > 0 ? osmTagsForStack[kIdx % osmTagsForStack.length] : null;
+      querySpecs.push({
+        keyword: kwList[kIdx],
+        query: coords ? kwList[kIdx] : `${kwList[kIdx]} ${city}`,
+        targetCity: city,
+        coords,
+        osmTag: kIdx < 2 ? osmTag : null,
+      });
     }
   }
 
-  // 1. Fetch real businesses across expanded queries in parallel from Photon (OpenStreetMap)
+  // 1. Fetch real businesses across coordinate-biased Photon queries in parallel
   const featuresByCity = new Map(targetCities.map((c) => [c, []]));
   const seenOsm = new Set();
 
   const photonResults = await Promise.allSettled(
     querySpecs.map(async (spec) => {
-      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(spec.query)}&limit=35`;
+      const qs = new URLSearchParams({ q: spec.query, limit: '35' });
+      if (spec.coords) {
+        qs.set('lat', String(spec.coords.lat));
+        qs.set('lon', String(spec.coords.lon));
+      }
+      if (spec.osmTag) {
+        qs.set('osm_tag', spec.osmTag);
+      }
+      const url = `https://photon.komoot.io/api/?${qs.toString()}`;
       const res = await fetch(url, {
         headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(7500),
       });
       if (!res.ok) return { spec, features: [] };
       const data = await res.json();
@@ -1301,7 +1605,6 @@ export async function discoverLiveBusinesses(params = {}) {
         continue;
       }
       if (excludeNames.has(String(p.name).trim().toLowerCase())) continue;
-      // Early strict industry filtering on Photon category/name
       if (
         !matchesTargetIndustry(industryKey, subIndustry, {
           name: p.name,
@@ -1340,43 +1643,9 @@ export async function discoverLiveBusinesses(params = {}) {
     return { success: true, leads: [], source: 'osm_photon', discoveredCount: 0 };
   }
 
-  // 2. Batch lookup OSM tags (website, phone, email, social tags, full address) via parallel Nominatim chunks of 50
+  // 2. Batch lookup OSM tags (website, phone, email, social tags, full address) via Official OSM v0.6 API (+ Nominatim fallback)
   const maxLookup = Math.min(photonFeatures.length, 150);
-  const chunks = [];
-  for (let i = 0; i < maxLookup; i += 50) {
-    chunks.push(
-      photonFeatures
-        .slice(i, i + 50)
-        .map((f) => `${f.properties.osm_type}${f.properties.osm_id}`)
-        .join(',')
-    );
-  }
-
-  const nomBatchResults = await Promise.allSettled(
-    chunks.map(async (osmIds) => {
-      const nomRes = await fetch(
-        `https://nominatim.openstreetmap.org/lookup?osm_ids=${osmIds}&format=json&extratags=1&addressdetails=1`,
-        {
-          headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
-          signal: AbortSignal.timeout(4500),
-        }
-      );
-      if (!nomRes.ok) return [];
-      return nomRes.json();
-    })
-  );
-
-  const nomByKey = new Map();
-  for (const res of nomBatchResults) {
-    if (res.status !== 'fulfilled' || !Array.isArray(res.value)) continue;
-    for (const item of res.value) {
-      const typePrefix =
-        item.osm_type === 'node' ? 'N' : item.osm_type === 'way' ? 'W' : item.osm_type === 'relation' ? 'R' : '';
-      if (typePrefix && item.osm_id) {
-        nomByKey.set(`${typePrefix}${item.osm_id}`, item);
-      }
-    }
-  }
+  const nomByKey = await fetchOsmBatchTags(photonFeatures.slice(0, maxLookup));
 
   const primaryCity = targetCities[0] || 'Dallas';
 
@@ -1443,8 +1712,12 @@ export async function discoverLiveBusinesses(params = {}) {
       return true;
     });
 
-  // 2b. Resolve missing websites via industry-verified live search before categorizing as no_website
-  const missingSiteCandidates = mergedCandidates.filter((c) => !c.rawWebsite).slice(0, 12);
+  // 2b. Only resolve missing websites via search when OSM yielded fewer websites than target
+  const existingWebsiteCount = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).length;
+  const missingSiteCandidates =
+    existingWebsiteCount < target && websiteFilter !== 'no_website'
+      ? mergedCandidates.filter((c) => !c.rawWebsite).slice(0, 6)
+      : [];
   if (missingSiteCandidates.length > 0) {
     await Promise.allSettled(
       missingSiteCandidates.map(async (c) => {
@@ -1454,16 +1727,16 @@ export async function discoverLiveBusinesses(params = {}) {
     );
   }
 
-  // 3. Verify websites, scan sitemaps, & crawl key pages in parallel
-  const verifyCap = Math.min(Math.max(target + 10, 25), 55);
+  // 3. Verify websites, scan sitemaps, & crawl key pages in parallel (prioritizing Contact/About/Homepage)
+  const verifyCap = Math.min(Math.max(target + 6, 18), 35);
   const withWebsiteCandidates = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).slice(0, verifyCap);
   const siteChecks = new Map();
 
   await Promise.allSettled(
     withWebsiteCandidates.map(async (c, idx) => {
-      const maxPages = idx < Math.min(target, 25) ? 6 : 2;
+      const maxPages = idx < Math.min(target, 20) ? 3 : 2;
       const check = await crawlWebsiteMainPages(c.rawWebsite, {
-        timeoutMs: 2800,
+        timeoutMs: 3200,
         maxPages,
         industry: industryKey,
         sub_industry: subIndustry,
@@ -1472,6 +1745,33 @@ export async function discoverLiveBusinesses(params = {}) {
       siteChecks.set(c.osmKey, check);
     })
   );
+
+  // 3b. Recover dead OSM URLs only if reachable websites are still below target
+  const reachableSoFar = Array.from(siteChecks.values()).filter((ch) => ch?.reachable).length;
+  const deadSiteCandidates =
+    reachableSoFar < target
+      ? withWebsiteCandidates.filter((c) => siteChecks.get(c.osmKey)?.reachable === false).slice(0, 4)
+      : [];
+  if (deadSiteCandidates.length > 0) {
+    await Promise.allSettled(
+      deadSiteCandidates.map(async (c) => {
+        const recovered = await findBusinessWebsite(c.name, c.city, industryKey, subIndustry);
+        if (recovered && recovered !== c.rawWebsite) {
+          c.rawWebsite = recovered;
+          const recheck = await crawlWebsiteMainPages(recovered, {
+            timeoutMs: 3800,
+            maxPages: 4,
+            industry: industryKey,
+            sub_industry: subIndustry,
+            skipEmailVerification: true,
+          });
+          if (recheck.reachable) {
+            siteChecks.set(c.osmKey, recheck);
+          }
+        }
+      })
+    );
+  }
 
   // Batch-verify all discovered emails (OSM + crawled) through free DNS MX + Disify checks
   const allCandidateEmails = new Set();
@@ -1494,7 +1794,7 @@ export async function discoverLiveBusinesses(params = {}) {
     const tw = check?.socials?.twitter || c.osmSocials.twitter || null;
 
     const emails = Array.from(
-      new Set([c.email, ...(check?.emails || [])].map((e) => String(e || '').trim().toLowerCase()).filter((e) => validEmailSet.has(e)))
+      new Set([...(check?.emails || []), c.email].map((e) => String(e || '').trim().toLowerCase()).filter((e) => validEmailSet.has(e)))
     );
 
     const mapsQuery = buildAccurateGoogleMapsUrl({
@@ -1515,6 +1815,7 @@ export async function discoverLiveBusinesses(params = {}) {
 
     return {
       ...c,
+      phone: c.phone || check?.phone || '',
       website_url: verifiedWebsite,
       website_status: verifiedWebsite ? 'has_website' : 'no_website',
       emails,

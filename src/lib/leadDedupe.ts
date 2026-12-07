@@ -229,15 +229,10 @@ export function mapDiscoveredBusinessesToLeads(
     );
 
     const primaryEmail = emailPool[0];
-    const phone =
-      item.phone?.trim() ||
-      (campaign.country === 'India'
-        ? '+91 98112 45678'
-        : campaign.country === 'USA'
-        ? '+1 (214) 555-0184'
-        : campaign.country === 'UK'
-        ? '+44 20 7946 0912'
-        : '+61 2 9876 5432');
+    const roleEmailRe = /^(info|contact|hello|sales|support|reservations|booking|bookings|catering|office|desk|admin|team|frontdesk|appointments)@/i;
+    const personalCandidate = emailPool.find((e) => !roleEmailRe.test(e));
+    const roleCandidate = emailPool.find((e) => roleEmailRe.test(e)) || primaryEmail;
+    const phone = item.phone?.trim() || '';
 
     const verifiedSocials = (item.social_profiles || [])
       .filter((s) => Boolean(s?.url))
@@ -282,15 +277,15 @@ export function mapDiscoveredBusinessesToLeads(
       address: item.address || `${cityName}, ${campaign.country}`,
       primary_phone: phone,
       listing_phone: phone,
-      crawl_email: primaryEmail,
+      crawl_email: roleCandidate,
       crawl_phone: phone,
-      personal_email: primaryEmail,
+      personal_email: personalCandidate,
       personal_phone: phone,
-      personal_name: `${cleanName} Team`,
+      personal_name: `${cleanName} Desk`,
       personal_title: 'Owner / Management',
       crawled_emails: emailPool,
       selected_emails: emailPool.slice(0, 2),
-      all_phones: [phone],
+      all_phones: phone ? [phone] : [],
       crawled_pages_count: item.captured_pages?.length || item.crawled_pages_count || (hasLiveSite ? 1 : 0),
       screenshot_analyzed: hasLiveSite,
       website_url: hasLiveSite ? item.website_url : null,

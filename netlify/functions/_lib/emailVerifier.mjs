@@ -11,22 +11,40 @@ const DISPOSABLE_DOMAINS = new Set([
 
 const JUNK_DOMAINS = new Set([
   'example.com', 'example.org', 'example.net', 'sentry.io',
+  'domain.com', 'email.com', 'test.com', 'yourdomain.com', 'yoursite.com',
+  'company.com', 'business.com', 'mysite.com', 'website.com',
   'wixpress.com', 'wix.com', 'squarespace.com', 'wordpress.org',
-  'wordpress.com', 'schema.org', 'w3.org',
+  'wordpress.com', 'godaddy.com', 'secureserver.net', 'weebly.com',
+  'webflow.com', 'shopify.com', 'myshopify.com', 'schema.org', 'w3.org',
+  'toasttab.com', 'chownow.com', 'bentobox.com', 'getbento.com',
+  'opentable.com', 'resy.com', 'doordash.com', 'ubereats.com',
+  'grubhub.com', 'postmates.com', 'seamless.com',
+  'hubspot.com', 'mailchimp.com', 'klaviyo.com', 'constantcontact.com',
+  'google.com', 'gstatic.com', 'googleapis.com',
+]);
+
+const JUNK_LOCAL_PARTS = new Set([
+  'noreply', 'no-reply', 'donotreply', 'do-not-reply', 'mailer-daemon',
+  'postmaster', 'bounce', 'bounces', 'user', 'example', 'yourname',
+  'name', 'filler', 'placeholder', 'test', 'email', 'sample',
 ]);
 
 const mxCache = new Map();
 
 export function normalizeEmailCandidate(raw = '') {
-  const clean = String(raw || '')
+  let clean = String(raw || '')
     .trim()
     .toLowerCase()
     .replace(/^mailto:/i, '')
     .split('?')[0]
     .replace(/^(?:\\?u003[ce]|&[lg]t;)+/i, '')
+    .replace(/^%20+|%20+$/gi, '')
     .replace(/^[<>"'.,;:\s]+|[<>"'.,;:\s]+$/g, '');
+  try {
+    clean = decodeURIComponent(clean).trim().toLowerCase();
+  } catch {}
   if (!clean || clean.length > 254 || clean.includes('..')) return null;
-  if (/\.(png|jpg|jpeg|gif|svg|webp|ico|pdf)$/i.test(clean)) return null;
+  if (/\.(png|jpg|jpeg|gif|svg|webp|ico|pdf|css|js)$/i.test(clean)) return null;
   if (!EMAIL_RE.test(clean)) return null;
   return clean;
 }
@@ -81,7 +99,10 @@ export async function verifyEmailDeliverability(rawEmail) {
     return { email: null, valid: false, status: 'invalid', reason: 'invalid_syntax', mx_hosts: [] };
   }
 
-  const domain = email.split('@')[1];
+  const [localPart, domain] = email.split('@');
+  if (JUNK_LOCAL_PARTS.has(localPart)) {
+    return { email, valid: false, status: 'invalid', reason: 'placeholder_or_noreply_address', mx_hosts: [] };
+  }
   if (DISPOSABLE_DOMAINS.has(domain)) {
     return { email, valid: false, status: 'invalid', reason: 'disposable_domain', mx_hosts: [] };
   }
@@ -126,13 +147,19 @@ export async function verifyEmailDeliverability(rawEmail) {
 export async function filterVerifiedEmails(emails = []) {
   const unique = Array.from(
     new Set((Array.isArray(emails) ? emails : []).map(normalizeEmailCandidate).filter(Boolean))
-  ).slice(0, 10);
+  ).slice(0, 200);
 
   if (unique.length === 0) {
     return { verified: [], rejected: [] };
   }
 
-  const results = await Promise.all(unique.map((em) => verifyEmailDeliverability(em)));
+  // Run in bounded batches of 15 so large campaigns verify all candidates without throttling Disify
+  const results = [];
+  for (let i = 0; i < unique.length; i += 15) {
+    const chunk = unique.slice(i, i + 15);
+    const chunkRes = await Promise.all(chunk.map((em) => verifyEmailDeliverability(em)));
+    results.push(...chunkRes);
+  }
   const verified = [];
   const rejected = [];
   for (const r of results) {
