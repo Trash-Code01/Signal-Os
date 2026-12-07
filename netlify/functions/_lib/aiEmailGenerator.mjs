@@ -487,7 +487,7 @@ export async function generatePersonalizedEmailFromSite(payload = {}) {
         [
           requestedModel || 'deepseek/deepseek-v4.1-flash',
           'deepseek/deepseek-v4.1-flash',
-          'qwen/qwen3-vl-30b-a3b-instruct',
+          getEnvVar('OPENROUTER_FALLBACK_MODEL') || 'qwen/qwen3-vl-30b-a3b-instruct',
         ].filter(Boolean)
       )
     );
