@@ -179,6 +179,7 @@ export interface CampaignLeadGenConfig {
 
 export interface DiscoveredBusinessInput {
   osmKey?: string;
+  osm_url?: string | null;
   name: string;
   city: string;
   state?: string;
@@ -191,6 +192,7 @@ export interface DiscoveredBusinessInput {
   phone?: string;
   emails?: string[];
   social_profiles?: Array<{ platform: string; url: string }>;
+  discovery_sources?: Array<{ channel: string; url: string }>;
   maps_url?: string;
   captured_pages?: any[];
   site_audit?: any;
@@ -250,6 +252,37 @@ export function mapDiscoveredBusinessesToLeads(
     if (!verifiedSocials.some((s) => /maps/i.test(s.platform))) {
       verifiedSocials.push({ platform: 'Google Maps', url: mapsUrl, verified: true });
     }
+    const osmMatch = String(item.osmKey || '').match(/^([NWR])(\d+)$/);
+    const osmListingUrl =
+      item.osm_url ||
+      (osmMatch
+        ? `https://www.openstreetmap.org/${osmMatch[1] === 'N' ? 'node' : osmMatch[1] === 'W' ? 'way' : 'relation'}/${osmMatch[2]}`
+        : null);
+    if (osmListingUrl && !verifiedSocials.some((s) => /openstreetmap/i.test(s.platform))) {
+      verifiedSocials.push({ platform: 'OpenStreetMap', url: osmListingUrl, verified: true });
+    }
+
+    const discoverySources: Array<{ channel: string; url: string }> = [];
+    const pushSource = (channel: string, url?: string | null) => {
+      if (!url) return;
+      if (!discoverySources.some((d) => d.url === url)) {
+        discoverySources.push({ channel, url });
+      }
+    };
+    if (Array.isArray(item.discovery_sources)) {
+      item.discovery_sources.forEach((d) => pushSource(d.channel, d.url));
+    }
+    if (osmListingUrl) pushSource('openstreetmap', osmListingUrl);
+    pushSource('google_maps', mapsUrl);
+    verifiedSocials.forEach((s) => {
+      if (/linkedin/i.test(s.platform)) pushSource('linkedin', s.url);
+      else if (/instagram/i.test(s.platform)) pushSource('instagram', s.url);
+      else if (/facebook/i.test(s.platform)) pushSource('facebook', s.url);
+      else if (/twitter|^x$/i.test(s.platform)) pushSource('twitter', s.url);
+    });
+    if (hasLiveSite && item.website_url) {
+      pushSource('web_crawler', item.website_url);
+    }
 
     const leadId = campaign.id + index + 1;
     const score = Math.min(97, Math.max(campaign.min_score || 72, 78 + ((index * 3) % 19)));
@@ -308,10 +341,7 @@ export function mapDiscoveredBusinessesToLeads(
         : `${cleanName} appears in ${cityName} maps without a dedicated conversion-ready web funnel.`,
       created_at: nowStr,
       deleted_at: null,
-      discovery_sources: [
-        { channel: 'google_maps', url: mapsUrl },
-        ...(hasLiveSite ? [{ channel: 'web_crawler', url: item.website_url }] : []),
-      ],
+      discovery_sources: discoverySources,
       contacts: primaryEmail
         ? [
             {

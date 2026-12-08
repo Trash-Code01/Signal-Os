@@ -4,7 +4,7 @@ import { useAppStore } from '../lib/store';
 import { useAppDialog } from '../components/AppDialogProvider';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES } from '../lib/constants';
 import { LeadContactBar } from '../components/LeadContactBar';
-import { getLeadContactSummary, getCrawledEmails, getSelectedEmails } from '../lib/leadHelpers';
+import { getLeadContactSummary, getCrawledEmails, getSelectedEmails, getLeadSourceLinks } from '../lib/leadHelpers';
 import {
   Search,
   RotateCcw,
@@ -571,11 +571,13 @@ export default function LeadsPage() {
 
                       <button
                         type="button"
+                        disabled={selectedEmails.length === 0}
                         onClick={() => {
+                          if (selectedEmails.length === 0) return;
                           sendSingleLeadOutreach(lead.id, selectedEmails);
-                          showToast(`Outreach sent to ${selectedEmails.length} emails for ${lead.name}!`);
+                          showToast(`Outreach sent to ${selectedEmails.length} email(s) for ${lead.name}!`);
                         }}
-                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition flex items-center gap-1 shadow-xs cursor-pointer"
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white rounded-lg font-semibold transition flex items-center gap-1 shadow-xs cursor-pointer"
                       >
                         <Send className="w-3 h-3" />
                         <span>Send Now</span>
@@ -589,19 +591,55 @@ export default function LeadsPage() {
                       <Mail className="w-3 h-3 text-blue-600" />
                       Crawled Emails ({crawled.length}):
                     </span>
-                    {crawled.map((em) => (
-                      <span
-                        key={em}
-                        className={`font-mono text-[11px] px-2 py-0.5 rounded border ${
-                          selectedEmails.includes(em)
-                            ? 'bg-blue-50 text-blue-800 border-blue-300 font-semibold'
-                            : 'bg-slate-50 text-slate-500 border-slate-200'
-                        }`}
-                      >
-                        {em}
-                      </span>
-                    ))}
+                    {crawled.length === 0 ? (
+                      <span className="text-[11px] text-slate-400 italic">No verified email published</span>
+                    ) : (
+                      crawled.map((em) => (
+                        <span
+                          key={em}
+                          className={`font-mono text-[11px] px-2 py-0.5 rounded border ${
+                            selectedEmails.includes(em)
+                              ? 'bg-blue-50 text-blue-800 border-blue-300 font-semibold'
+                              : 'bg-slate-50 text-slate-500 border-slate-200'
+                          }`}
+                        >
+                          {em}
+                        </span>
+                      ))
+                    )}
                   </div>
+
+                  {/* Source Verification Links (Critical for verifying No-Website leads) */}
+                  {(() => {
+                    const sourceLinks = getLeadSourceLinks(lead);
+                    if (sourceLinks.length === 0) return null;
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-slate-400 font-semibold flex items-center gap-1">
+                          <Globe className="w-3 h-3 text-emerald-600" />
+                          {hasSite ? 'Verified Links:' : 'Lead Sources (Verify Business):'}
+                        </span>
+                        {sourceLinks.map((src) => (
+                          <a
+                            key={`${src.label}-${src.url}`}
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-medium transition ${
+                              !hasSite
+                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                : 'bg-slate-50 hover:bg-blue-50 text-slate-700 hover:text-blue-700 border-slate-200'
+                            }`}
+                            title={src.url}
+                          >
+                            <span>{src.label}</span>
+                            <ExternalLink className="w-2.5 h-2.5 opacity-70" />
+                          </a>
+                        ))}
+                      </div>
+                    );
+                  })()}
 
                   {/* Complete Contact & Social Media Strip */}
                   <div className="pt-2 border-t border-slate-100">

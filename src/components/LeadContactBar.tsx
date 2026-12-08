@@ -31,40 +31,52 @@ export function LeadContactBar({
         {/* Email */}
         <div className="flex items-center gap-1 font-mono text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
           <Mail className="w-3 h-3 text-slate-400 shrink-0" />
-          <a
-            href={`mailto:${summary.email}`}
-            onClick={(e) => e.stopPropagation()}
-            className="hover:underline hover:text-blue-600 truncate max-w-[180px]"
-            title={summary.email}
-          >
-            {summary.email}
-          </a>
-          <button
-            onClick={(e) => copy(summary.email, 'email', e)}
-            className="text-slate-400 hover:text-slate-700 p-0.5"
-            title="Copy Email"
-          >
-            {copiedType === 'email' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-          </button>
+          {summary.email ? (
+            <>
+              <a
+                href={`mailto:${summary.email}`}
+                onClick={(e) => e.stopPropagation()}
+                className="hover:underline hover:text-blue-600 truncate max-w-[180px]"
+                title={summary.email}
+              >
+                {summary.email}
+              </a>
+              <button
+                onClick={(e) => copy(summary.email, 'email', e)}
+                className="text-slate-400 hover:text-slate-700 p-0.5"
+                title="Copy Email"
+              >
+                {copiedType === 'email' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </>
+          ) : (
+            <span className="text-slate-400 italic">No email listed</span>
+          )}
         </div>
 
         {/* Phone */}
         <div className="flex items-center gap-1 font-mono text-slate-700 bg-slate-50 px-2 py-0.5 rounded border border-slate-200">
           <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-          <a
-            href={`tel:${summary.phoneRaw}`}
-            onClick={(e) => e.stopPropagation()}
-            className="hover:underline hover:text-blue-600"
-          >
-            {summary.phone}
-          </a>
-          <button
-            onClick={(e) => copy(summary.phone, 'phone', e)}
-            className="text-slate-400 hover:text-slate-700 p-0.5"
-            title="Copy Phone"
-          >
-            {copiedType === 'phone' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-          </button>
+          {summary.phone ? (
+            <>
+              <a
+                href={`tel:${summary.phoneRaw}`}
+                onClick={(e) => e.stopPropagation()}
+                className="hover:underline hover:text-blue-600"
+              >
+                {summary.phone}
+              </a>
+              <button
+                onClick={(e) => copy(summary.phone, 'phone', e)}
+                className="text-slate-400 hover:text-slate-700 p-0.5"
+                title="Copy Phone"
+              >
+                {copiedType === 'phone' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </>
+          ) : (
+            <span className="text-slate-400 italic">No phone listed</span>
+          )}
         </div>
 
         {/* All Social Media Icons */}
@@ -176,40 +188,52 @@ export function LeadContactBar({
         <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
           <div className="min-w-0">
             <span className="text-[10px] text-slate-400 block uppercase font-medium">Verified Email</span>
-            <a
-              href={`mailto:${summary.email}`}
-              className="font-mono text-slate-900 hover:text-blue-600 hover:underline block truncate"
-            >
-              {summary.email}
-            </a>
+            {summary.email ? (
+              <a
+                href={`mailto:${summary.email}`}
+                className="font-mono text-slate-900 hover:text-blue-600 hover:underline block truncate"
+              >
+                {summary.email}
+              </a>
+            ) : (
+              <span className="font-mono text-slate-400 italic block">No email found</span>
+            )}
           </div>
-          <button
-            onClick={(e) => copy(summary.email, 'email', e)}
-            className="p-1 text-slate-400 hover:text-slate-700 rounded transition"
-            title="Copy Email"
-          >
-            {copiedType === 'email' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-          </button>
+          {summary.email && (
+            <button
+              onClick={(e) => copy(summary.email, 'email', e)}
+              className="p-1 text-slate-400 hover:text-slate-700 rounded transition"
+              title="Copy Email"
+            >
+              {copiedType === 'email' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          )}
         </div>
 
         {/* Phone Card */}
         <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between">
           <div className="min-w-0">
             <span className="text-[10px] text-slate-400 block uppercase font-medium">Direct Phone Line</span>
-            <a
-              href={`tel:${summary.phoneRaw}`}
-              className="font-mono text-slate-900 hover:text-blue-600 hover:underline block"
-            >
-              {summary.phone}
-            </a>
+            {summary.phone ? (
+              <a
+                href={`tel:${summary.phoneRaw}`}
+                className="font-mono text-slate-900 hover:text-blue-600 hover:underline block"
+              >
+                {summary.phone}
+              </a>
+            ) : (
+              <span className="font-mono text-slate-400 italic block">No phone listed</span>
+            )}
           </div>
-          <button
-            onClick={(e) => copy(summary.phone, 'phone', e)}
-            className="p-1 text-slate-400 hover:text-slate-700 rounded transition"
-            title="Copy Phone"
-          >
-            {copiedType === 'phone' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-          </button>
+          {summary.phone && (
+            <button
+              onClick={(e) => copy(summary.phone, 'phone', e)}
+              className="p-1 text-slate-400 hover:text-slate-700 rounded transition"
+              title="Copy Phone"
+            >
+              {copiedType === 'phone' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          )}
         </div>
       </div>
 

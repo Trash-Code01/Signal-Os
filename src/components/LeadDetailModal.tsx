@@ -9,6 +9,7 @@ import {
   getCleanInstagramHandle,
   getWebsiteOpenUrl,
   getWebsiteSearchUrl,
+  getLeadSourceLinks,
 } from '../lib/leadHelpers';
 import { INDUSTRY_STACKS, COUNTRY_PROFILES, HOSTINGER_SMTP_MAILBOXES } from '../lib/constants';
 import { type SdrAngle } from '../lib/geminiSdr';
@@ -988,7 +989,7 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave, mode = 'modal' 
                 </>
               ) : (
                 /* No Website Showcase */
-                <div className="p-8 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/60 text-center space-y-3">
+                <div className="p-6 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/60 text-center space-y-4">
                   <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-600 mx-auto flex items-center justify-center">
                     <AlertTriangle className="w-6 h-6" />
                   </div>
@@ -997,8 +998,39 @@ export function LeadDetailModal({ lead, isOpen, onClose, onSave, mode = 'modal' 
                       No Official Website Detected for {activeLead.name}
                     </h4>
                     <p className="text-xs text-slate-600 max-w-lg mx-auto mt-1">
-                      OpenStreetMap tags did not include a domain yet. Click <strong>Check Online for Website</strong> above to run a live search, or generate an outreach pitch positioned around launching a mobile-first site.
+                      OpenStreetMap tags did not include a domain yet. Verify where this business was discovered below or click <strong>Check Online for Website</strong> above to run a live search.
                     </p>
+                  </div>
+
+                  {/* Direct Discovery Source Links so user can open & match the listing */}
+                  <div className="bg-white rounded-lg border border-amber-200 p-3 text-left max-w-2xl mx-auto space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
+                      Where This Lead Came From (Verify Listing)
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {getLeadSourceLinks(activeLead).map((src) => (
+                        <a
+                          key={`${src.label}-${src.url}`}
+                          href={src.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-900 text-xs font-semibold transition"
+                          title={src.url}
+                        >
+                          <span>{src.label}</span>
+                          <ExternalLink className="w-3 h-3 opacity-75" />
+                        </a>
+                      ))}
+                      <a
+                        href={getWebsiteSearchUrl(activeLead)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition"
+                      >
+                        <span>Google Search Match</span>
+                        <ExternalLink className="w-3 h-3 opacity-75" />
+                      </a>
+                    </div>
                   </div>
                 </div>
               )}

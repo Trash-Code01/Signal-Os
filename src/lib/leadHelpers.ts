@@ -165,27 +165,85 @@ export function getLiveScreenshotCandidates(
   return [proxyCapture, mshots];
 }
 
+export interface LeadSourceLink {
+  label: string;
+  url: string;
+  verified: boolean;
+}
+
+/**
+ * Collects clickable source & verification links for any lead (especially no-website businesses)
+ * so the user can inspect and match where the business came from (Google Maps, OpenStreetMap, LinkedIn, etc.).
+ */
+export function getLeadSourceLinks(lead: Partial<Lead>): LeadSourceLink[] {
+  const links: LeadSourceLink[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, rawUrl?: string | null, verified = true) => {
+    const url = normalizeWebsiteUrl(rawUrl);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    links.push({ label, url, verified });
+  };
+
+  for (const s of lead.discovery_sources || []) {
+    if (!s?.url) continue;
+    const ch = String(s.channel || '').toLowerCase();
+    const label = ch.includes('openstreetmap') || ch.includes('osm')
+      ? 'OpenStreetMap'
+      : ch.includes('maps')
+      ? 'Google Maps'
+      : ch.includes('linkedin')
+      ? 'LinkedIn'
+      : ch.includes('instagram')
+      ? 'Instagram'
+      : ch.includes('facebook')
+      ? 'Facebook'
+      : ch.includes('twitter')
+      ? 'X / Twitter'
+      : ch.includes('web')
+      ? 'Website'
+      : s.channel;
+    add(label, s.url, true);
+  }
+
+  for (const sp of lead.social_profiles || []) {
+    if (!sp?.url) continue;
+    add(sp.platform || 'Profile', sp.url, sp.verified !== false);
+  }
+
+  if (links.length === 0) {
+    const query = [lead.name, lead.address || lead.city, lead.country].filter(Boolean).join(' ');
+    if (query) {
+      add('Google Maps Search', `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, false);
+    }
+  }
+
+  return links;
+}
+
 export function getLeadContactSummary(lead: Lead): LeadContactSummary {
   const country = lead.country;
   const isIndia = country === 'India';
   const profile = COUNTRY_PROFILES[country] || COUNTRY_PROFILES['India'];
 
-  // Email resolution
+  // Real email resolution only (never invent fake placeholder addresses)
   const email =
     lead.crawl_email ||
     lead.personal_email ||
     (lead as any).listing_email ||
     lead.contacts?.[0]?.email ||
-    `contact@${lead.name.toLowerCase().replace(/[^a-z0-9]/g, '') || 'business'}.${isIndia ? 'in' : 'com'}`;
+    lead.crawled_emails?.[0] ||
+    '';
 
-  // Phone resolution with country code
+  // Real phone resolution only (never invent fake placeholder numbers)
   const rawPhone =
     lead.crawl_phone ||
     lead.personal_phone ||
     lead.primary_phone ||
     lead.listing_phone ||
     lead.contacts?.[0]?.phone ||
-    (isIndia ? '+91 98112 45678' : country === 'USA' ? '+1 (214) 555-0184' : country === 'UK' ? '+44 20 7946 0912' : '+61 2 9876 5432');
+    lead.all_phones?.[0] ||
+    '';
 
   const phoneDigits = rawPhone.replace(/[^0-9]/g, '');
 

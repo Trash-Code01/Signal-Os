@@ -1554,7 +1554,7 @@ export async function discoverLiveBusinesses(params = {}) {
 
   // Round-robin interleave queries across ALL target cities so every city gets equal coverage
   const querySpecs = [];
-  const maxQueries = Math.min(12, Math.max(6, targetCities.length * 3));
+  const maxQueries = Math.min(10, Math.max(4, targetCities.length * 3));
   for (let kIdx = 0; kIdx < kwList.length && querySpecs.length < maxQueries; kIdx++) {
     for (const city of targetCities) {
       if (querySpecs.length >= maxQueries) break;
@@ -1570,55 +1570,210 @@ export async function discoverLiveBusinesses(params = {}) {
     }
   }
 
-  // 1. Fetch real businesses across coordinate-biased Photon queries in parallel
+  // 1. Fetch real businesses in parallel from Photon (lat/lon biased) AND Nominatim Bounded Search (cloud-safe!)
   const featuresByCity = new Map(targetCities.map((c) => [c, []]));
   const seenOsm = new Set();
+  const nomByKey = new Map();
 
-  const photonResults = await Promise.allSettled(
-    querySpecs.map(async (spec) => {
-      const qs = new URLSearchParams({ q: spec.query, limit: '35' });
-      if (spec.coords) {
-        qs.set('lat', String(spec.coords.lat));
-        qs.set('lon', String(spec.coords.lon));
-      }
-      if (spec.osmTag) {
-        qs.set('osm_tag', spec.osmTag);
-      }
-      const url = `https://photon.komoot.io/api/?${qs.toString()}`;
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'SignalOS-LeadIntel/1.0 (hello@devacia.com)' },
-        signal: AbortSignal.timeout(7500),
-      });
-      if (!res.ok) return { spec, features: [] };
-      const data = await res.json();
-      return { spec, features: data?.features || [] };
-    })
-  );
+  const nomQueries = [];
+  for (let kIdx = 0; kIdx < Math.min(3, kwList.length); kIdx++) {
+    for (const city of targetCities.slice(0, 3)) {
+      const coords = cityCoordsMap.get(city);
+      nomQueries.push({ keyword: kwList[kIdx], targetCity: city, coords });
+    }
+  }
+
+  const [photonResults, nomSearchResults] = await Promise.all([
+    Promise.allSettled(
+      querySpecs.slice(0, 6).map(async (spec) => {
+        const qs = new URLSearchParams({ q: spec.query, limit: '35' });
+        if (spec.coords) {
+          qs.set('lat', String(spec.coords.lat));
+          qs.set('lon', String(spec.coords.lon));
+        }
+        if (spec.osmTag) {
+          qs.set('osm_tag', spec.osmTag);
+        }
+        const url = `https://photon.komoot.io/api/?${qs.toString()}`;
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
+          signal: AbortSignal.timeout(5500),
+        });
+        if (!res.ok) return { spec, features: [] };
+        const data = await res.json();
+        return { spec, features: data?.features || [] };
+      })
+    ),
+    Promise.allSettled(
+      nomQueries.slice(0, 6).map(async (nq) => {
+        const qs = new URLSearchParams({
+          q: nq.coords ? nq.keyword : `${nq.keyword} ${nq.targetCity}`,
+          format: 'json',
+          extratags: '1',
+          addressdetails: '1',
+          limit: '40',
+        });
+        if (expectedCountryCode) qs.set('countrycodes', expectedCountryCode.toLowerCase());
+        if (nq.coords) {
+          const span = 0.14;
+          qs.set(
+            'viewbox',
+            `${nq.coords.lon - span},${nq.coords.lat + span},${nq.coords.lon + span},${nq.coords.lat - span}`
+          );
+          qs.set('bounded', '1');
+        }
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?${qs.toString()}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!res.ok) return { nq, items: [] };
+        const items = await res.json();
+        return { nq, items: Array.isArray(items) ? items : [] };
+      })
+    ),
+  ]);
+
+  const addCandidateFeature = (feature, targetCity, preloadedNom = null) => {
+    const p = feature?.properties || {};
+    if (!p.osm_id || !p.osm_type || !p.name) return;
+    if (expectedCountryCode && p.countrycode && p.countrycode.toUpperCase() !== expectedCountryCode) {
+      return;
+    }
+    if (excludeNames.has(String(p.name).trim().toLowerCase())) return;
+    if (
+      !matchesTargetIndustry(industryKey, subIndustry, {
+        name: p.name,
+        osm_key: p.osm_key,
+        osm_value: p.osm_value,
+        tags: preloadedNom?.extratags || {},
+      })
+    ) {
+      return;
+    }
+    const key = `${p.osm_type}${p.osm_id}`;
+    if (preloadedNom && !nomByKey.has(key)) {
+      nomByKey.set(key, preloadedNom);
+    }
+    if (!seenOsm.has(key)) {
+      seenOsm.add(key);
+      feature.__targetCity = targetCity;
+      featuresByCity.get(targetCity)?.push(feature);
+    }
+  };
 
   for (const r of photonResults) {
     if (r.status !== 'fulfilled') continue;
     const { spec, features } = r.value;
     for (const f of features) {
-      const p = f?.properties || {};
-      if (!p.osm_id || !p.osm_type || !p.name) continue;
-      if (expectedCountryCode && p.countrycode && p.countrycode.toUpperCase() !== expectedCountryCode) {
-        continue;
-      }
-      if (excludeNames.has(String(p.name).trim().toLowerCase())) continue;
-      if (
-        !matchesTargetIndustry(industryKey, subIndustry, {
-          name: p.name,
-          osm_key: p.osm_key,
-          osm_value: p.osm_value,
-        })
-      ) {
-        continue;
-      }
-      const key = `${p.osm_type}${p.osm_id}`;
-      if (!seenOsm.has(key)) {
-        seenOsm.add(key);
-        f.__targetCity = spec.targetCity;
-        featuresByCity.get(spec.targetCity)?.push(f);
+      addCandidateFeature(f, spec.targetCity);
+    }
+  }
+
+  for (const r of nomSearchResults) {
+    if (r.status !== 'fulfilled') continue;
+    const { nq, items } = r.value;
+    for (const item of items) {
+      const osmType =
+        item.osm_type === 'node' ? 'N' : item.osm_type === 'way' ? 'W' : item.osm_type === 'relation' ? 'R' : '';
+      if (!osmType || !item.osm_id) continue;
+      const tags = item.extratags || {};
+      const addr = item.address || {};
+      const displayName = item.name || String(item.display_name || '').split(',')[0].trim();
+      if (!displayName) continue;
+      const syntheticFeature = {
+        geometry: {
+          coordinates:
+            item.lon != null && item.lat != null ? [Number(item.lon), Number(item.lat)] : null,
+        },
+        properties: {
+          osm_type: osmType,
+          osm_id: item.osm_id,
+          name: displayName,
+          osm_key: item.class || '',
+          osm_value: item.type || '',
+          countrycode: String(addr.country_code || expectedCountryCode || '').toUpperCase(),
+          city: addr.city || addr.town || addr.suburb || addr.county || nq.targetCity,
+          state: addr.state || '',
+          street: addr.road || '',
+          housenumber: addr.house_number || '',
+          locality: addr.neighbourhood || '',
+        },
+      };
+      addCandidateFeature(syntheticFeature, nq.targetCity, {
+        ...item,
+        name: displayName,
+      });
+    }
+  }
+
+  // 1b. Official OSM v0.6 small-grid fallback if cloud throttling kept candidates below target
+  const currentTotalCandidates = Array.from(featuresByCity.values()).reduce((acc, arr) => acc + arr.length, 0);
+  if (currentTotalCandidates < Math.max(target * 2, 16)) {
+    const gridJobs = [];
+    for (const city of targetCities.slice(0, 3)) {
+      const coords = cityCoordsMap.get(city);
+      if (!coords) continue;
+      const d = 0.0028;
+      gridJobs.push({
+        city,
+        bbox: `${coords.lon - d},${coords.lat - d},${coords.lon + d},${coords.lat + d}`,
+      });
+    }
+    const gridResults = await Promise.allSettled(
+      gridJobs.map(async (gj) => {
+        const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${gj.bbox}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
+          signal: AbortSignal.timeout(5500),
+        });
+        if (!res.ok) return { city: gj.city, elements: [] };
+        const data = await res.json();
+        return { city: gj.city, elements: Array.isArray(data?.elements) ? data.elements : [] };
+      })
+    );
+    for (const r of gridResults) {
+      if (r.status !== 'fulfilled') continue;
+      const { city, elements } = r.value;
+      for (const el of elements) {
+        const tags = el?.tags;
+        if (!tags?.name) continue;
+        const osmType = el.type === 'node' ? 'N' : el.type === 'way' ? 'W' : el.type === 'relation' ? 'R' : '';
+        if (!osmType || !el.id) continue;
+        const osmKey = tags.amenity ? 'amenity' : tags.shop ? 'shop' : tags.office ? 'office' : tags.leisure ? 'leisure' : '';
+        const osmValue = tags.amenity || tags.shop || tags.office || tags.leisure || '';
+        if (!osmValue) continue;
+        const syntheticFeature = {
+          geometry: {
+            coordinates: el.lon != null && el.lat != null ? [Number(el.lon), Number(el.lat)] : null,
+          },
+          properties: {
+            osm_type: osmType,
+            osm_id: el.id,
+            name: tags.name,
+            osm_key: osmKey,
+            osm_value: osmValue,
+            countrycode: expectedCountryCode || '',
+            city: tags['addr:city'] || city,
+            state: tags['addr:state'] || '',
+            street: tags['addr:street'] || '',
+            housenumber: tags['addr:housenumber'] || '',
+            locality: tags['addr:suburb'] || '',
+          },
+        };
+        addCandidateFeature(syntheticFeature, city, {
+          osm_type: el.type,
+          osm_id: el.id,
+          name: tags.name,
+          lat: el.lat ?? null,
+          lon: el.lon ?? null,
+          extratags: tags,
+          address: {
+            house_number: tags['addr:housenumber'] || '',
+            road: tags['addr:street'] || '',
+            neighbourhood: tags['addr:suburb'] || '',
+            city: tags['addr:city'] || city,
+            state: tags['addr:state'] || '',
+          },
+        });
       }
     }
   }
@@ -1640,12 +1795,20 @@ export async function discoverLiveBusinesses(params = {}) {
   }
 
   if (photonFeatures.length === 0) {
-    return { success: true, leads: [], source: 'osm_photon', discoveredCount: 0 };
+    return { success: true, leads: [], source: 'osm_multi_live', discoveredCount: 0 };
   }
 
-  // 2. Batch lookup OSM tags (website, phone, email, social tags, full address) via Official OSM v0.6 API (+ Nominatim fallback)
+  // 2. Batch lookup OSM tags ONLY for features not already hydrated by Nominatim/OSM grid
   const maxLookup = Math.min(photonFeatures.length, 150);
-  const nomByKey = await fetchOsmBatchTags(photonFeatures.slice(0, maxLookup));
+  const needsOsmTags = photonFeatures
+    .slice(0, maxLookup)
+    .filter((f) => !nomByKey.has(`${f.properties.osm_type}${f.properties.osm_id}`));
+  if (needsOsmTags.length > 0) {
+    const batchMap = await fetchOsmBatchTags(needsOsmTags);
+    for (const [k, v] of batchMap.entries()) {
+      nomByKey.set(k, v);
+    }
+  }
 
   const primaryCity = targetCities[0] || 'Dallas';
 
@@ -1728,7 +1891,10 @@ export async function discoverLiveBusinesses(params = {}) {
   }
 
   // 3. Verify websites, scan sitemaps, & crawl key pages in parallel (prioritizing Contact/About/Homepage)
-  const verifyCap = Math.min(Math.max(target + 6, 18), 35);
+  const verifyCap =
+    websiteFilter === 'has_website'
+      ? Math.min(Math.max(target * 3, 25), 55)
+      : Math.min(Math.max(target + 10, 22), 40);
   const withWebsiteCandidates = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).slice(0, verifyCap);
   const siteChecks = new Map();
 
@@ -1806,12 +1972,28 @@ export async function discoverLiveBusinesses(params = {}) {
       lon: c.lon,
     });
 
+    const osmMatch = String(c.osmKey || '').match(/^([NWR])(\d+)$/);
+    const osmUrl = osmMatch
+      ? `https://www.openstreetmap.org/${osmMatch[1] === 'N' ? 'node' : osmMatch[1] === 'W' ? 'way' : 'relation'}/${osmMatch[2]}`
+      : null;
+
     const socialProfiles = [];
     if (li) socialProfiles.push({ platform: 'LinkedIn', url: li });
     if (ig) socialProfiles.push({ platform: 'Instagram', url: ig });
     if (tw) socialProfiles.push({ platform: 'Twitter', url: tw });
     if (fb) socialProfiles.push({ platform: 'Facebook', url: fb });
     socialProfiles.push({ platform: 'Google Maps', url: mapsQuery });
+    if (osmUrl) socialProfiles.push({ platform: 'OpenStreetMap', url: osmUrl });
+
+    const discoverySources = [
+      ...(osmUrl ? [{ channel: 'openstreetmap', url: osmUrl }] : []),
+      { channel: 'google_maps', url: mapsQuery },
+      ...(li ? [{ channel: 'linkedin', url: li }] : []),
+      ...(ig ? [{ channel: 'instagram', url: ig }] : []),
+      ...(fb ? [{ channel: 'facebook', url: fb }] : []),
+      ...(tw ? [{ channel: 'twitter', url: tw }] : []),
+      ...(verifiedWebsite ? [{ channel: 'website', url: verifiedWebsite }] : []),
+    ];
 
     return {
       ...c,
@@ -1820,6 +2002,8 @@ export async function discoverLiveBusinesses(params = {}) {
       website_status: verifiedWebsite ? 'has_website' : 'no_website',
       emails,
       social_profiles: socialProfiles,
+      discovery_sources: discoverySources,
+      osm_url: osmUrl,
       maps_url: mapsQuery,
       website_reachable: Boolean(verifiedWebsite),
       captured_pages: check?.captured_pages || [],
