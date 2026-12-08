@@ -1562,10 +1562,14 @@ export async function discoverLiveBusinesses(params = {}) {
   }
   if (kwList.length === 0) kwList = ['business'];
 
-  // 0. Geocode each target city first so Photon searches INSIDE the target city instead of matching worldwide street/cafe names
-  const cityCoordsEntries = await Promise.all(
-    targetCities.map(async (c) => [c, await geocodeCityCoordinates(c, country, expectedCountryCode)])
-  );
+  // 0. Geocode each target city first (capped at 5s total)
+  const cityCoordsEntries = await Promise.race([
+    Promise.all(
+      targetCities.map(async (c) => [c, await geocodeCityCoordinates(c, country, expectedCountryCode)])
+    ),
+    new Promise((resolve) => setTimeout(() => resolve(targetCities.map((c) => [c, null])), 5000)),
+  ]);
+  const tGeocodeMs = Date.now() - discoveryStart;
   const cityCoordsMap = new Map(cityCoordsEntries);
   const osmTagsForStack = STACK_OSM_TAGS[industryKey] || [];
 
@@ -1755,17 +1759,26 @@ export async function discoverLiveBusinesses(params = {}) {
         bbox: `${coords.lon - d},${coords.lat - d},${coords.lon + d},${coords.lat + d}`,
       });
     }
-    const gridResults = await Promise.allSettled(
-      gridJobs.map(async (gj) => {
-        const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${gj.bbox}`, {
-          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
-          signal: AbortSignal.timeout(5500),
-        });
-        if (!res.ok) return { city: gj.city, elements: [] };
-        const data = await res.json();
-        return { city: gj.city, elements: Array.isArray(data?.elements) ? data.elements : [] };
-      })
-    );
+    const gridResults = await Promise.race([
+      Promise.allSettled(
+        gridJobs.map(async (gj) => {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 5000);
+          try {
+            const res = await fetch(`https://api.openstreetmap.org/api/0.6/map.json?bbox=${gj.bbox}`, {
+              headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
+              signal: ctrl.signal,
+            });
+            if (!res.ok) return { city: gj.city, elements: [] };
+            const data = await res.json();
+            return { city: gj.city, elements: Array.isArray(data?.elements) ? data.elements : [] };
+          } finally {
+            clearTimeout(tid);
+          }
+        })
+      ),
+      new Promise((resolve) => setTimeout(() => resolve([]), 5800)),
+    ]);
     for (const r of gridResults) {
       if (r.status !== 'fulfilled') continue;
       const { city, elements } = r.value;
@@ -1994,16 +2007,18 @@ export async function discoverLiveBusinesses(params = {}) {
     ]);
   }
 
-  // Batch-verify all discovered emails (OSM + crawled) using fast cached DNS MX in batch discovery
+  // Batch-verify all discovered emails (OSM + crawled) using fast cached DNS MX with 5s cap
   const allCandidateEmails = new Set();
   for (const c of mergedCandidates) {
     if (c.email) allCandidateEmails.add(c.email);
     const check = siteChecks.get(c.osmKey);
     for (const em of check?.emails || []) allCandidateEmails.add(em);
   }
-  const { verified: validEmailList } = await filterVerifiedEmails(Array.from(allCandidateEmails), {
-    skipDisify: true,
-  });
+  const emailList = Array.from(allCandidateEmails);
+  const { verified: validEmailList } = await Promise.race([
+    filterVerifiedEmails(emailList, { skipDisify: true }),
+    new Promise((resolve) => setTimeout(() => resolve({ verified: [], rejected: [] }), 5000)),
+  ]);
   const validEmailSet = new Set(validEmailList);
 
   // Filter & build structured leads
@@ -2093,5 +2108,9 @@ export async function discoverLiveBusinesses(params = {}) {
     leads: filtered.slice(0, target),
     discoveredCount: filtered.length,
     source: 'osm_photon_live',
+    timings: {
+      totalMs: Date.now() - discoveryStart,
+      geocodeMs: tGeocodeMs,
+    },
   };
 }
