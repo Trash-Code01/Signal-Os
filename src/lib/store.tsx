@@ -107,21 +107,27 @@ interface AppStoreContextType {
   addUser: (email: string, role: UserRole) => void;
   updateUser: (id: number, partial: Partial<Account>) => void;
   getCampaign: (id: number) => Campaign | undefined;
-  createCampaign: (data: {
-    name: string;
-    country: TargetCountry;
-    state_province?: string;
-    cities: string[];
-    industry: string;
-    sub_industry?: string;
-    target_quantity: number;
-    min_quality_score: number;
-    discovery_channels: string[];
-    website_filter: WebsiteBranch;
-    personal_email_enabled: boolean;
-    phone_enabled: boolean;
-    industry_stack_id?: string;
-  }) => Promise<Campaign>;
+  campaignErrors: Record<number, string>;
+  activeDiscoveryIds: number[];
+  runCampaignDiscovery: (id: number) => Promise<number>;
+  createCampaign: (
+    data: {
+      name: string;
+      country: TargetCountry;
+      state_province?: string;
+      cities: string[];
+      industry: string;
+      sub_industry?: string;
+      target_quantity: number;
+      min_quality_score: number;
+      discovery_channels: string[];
+      website_filter: WebsiteBranch;
+      personal_email_enabled: boolean;
+      phone_enabled: boolean;
+      industry_stack_id?: string;
+    },
+    options?: { waitForDiscovery?: boolean }
+  ) => Promise<Campaign>;
   verifyLeadLinks: (leadId: number) => Promise<{ reachable: boolean; finalUrl?: string; error?: string }>;
   deleteCampaigns: (ids: number[]) => void;
   recoverCampaigns: (ids: number[]) => void;
@@ -805,6 +811,15 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     leadsRef.current = leads;
   }, [leads]);
 
+  const campaignsRef = useRef(campaigns);
+  useEffect(() => {
+    campaignsRef.current = campaigns;
+  }, [campaigns]);
+
+  const [campaignErrors, setCampaignErrors] = useState<Record<number, string>>({});
+  const [activeDiscoveryIds, setActiveDiscoveryIds] = useState<number[]>([]);
+  const activeDiscoveryIdsRef = useRef<Set<number>>(new Set());
+
   const syncHostingerReplies = useCallback(
     async (options?: { limit?: number }) => {
       setIsSyncingReplies(true);
@@ -1083,22 +1098,136 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [campaigns]
   );
 
+  const executeDiscoveryForCampaign = useCallback(
+    async (targetCamp: Campaign): Promise<number> => {
+      const campId = targetCamp.id;
+      activeDiscoveryIdsRef.current.add(campId);
+      setActiveDiscoveryIds(Array.from(activeDiscoveryIdsRef.current));
+      setCampaignErrors((prev) => {
+        if (!prev[campId]) return prev;
+        const copy = { ...prev };
+        delete copy[campId];
+        return copy;
+      });
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === campId ? { ...c, status: 'running' } : c))
+      );
+
+      const requestedTarget = Math.min(Math.max(1, targetCamp.target), 250);
+      let discoveredItems: DiscoveredBusinessInput[] = [];
+      let errorMsg = '';
+
+      try {
+        const currentLeads = leadsRef.current;
+        const excludeNames = currentLeads.map((l) => l.name).filter(Boolean).slice(0, 300);
+        const excludeDomains = currentLeads
+          .map((l) => {
+            if (!l.website_url) return '';
+            try {
+              return new URL(l.website_url).hostname.replace(/^www\./, '').toLowerCase();
+            } catch {
+              return '';
+            }
+          })
+          .filter(Boolean)
+          .slice(0, 300);
+
+        const res = await fetch('/api/discover-leads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            country: targetCamp.country,
+            cities: targetCamp.cities?.length ? targetCamp.cities : [targetCamp.city || 'Metropolitan'],
+            industry: targetCamp.industry,
+            sub_industry: targetCamp.sub_industry,
+            industry_stack_id: targetCamp.industry_stack_id || targetCamp.industry,
+            website_filter: targetCamp.website_filter,
+            target: Math.min(requestedTarget, 150),
+            excludeNames,
+            excludeDomains,
+          }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          errorMsg = json?.error || `Discovery request failed (HTTP ${res.status}).`;
+        } else if (Array.isArray(json?.leads)) {
+          discoveredItems = json.leads;
+          if (discoveredItems.length === 0) {
+            errorMsg = '0 matching live businesses found for that city, industry, and website filter.';
+          }
+        } else {
+          errorMsg = 'Discovery endpoint returned an unexpected response.';
+        }
+      } catch (err: any) {
+        errorMsg = err?.message || 'Live discovery request failed or timed out.';
+      } finally {
+        activeDiscoveryIdsRef.current.delete(campId);
+        setActiveDiscoveryIds(Array.from(activeDiscoveryIdsRef.current));
+      }
+
+      const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
+      const currentSnapshot = leadsRef.current;
+      const realLeads = mapDiscoveredBusinessesToLeads(discoveredItems, targetCamp, currentSnapshot, {
+        senderName: senderLabel,
+      });
+      const cleanBatch = dedupeLeadList(realLeads, currentSnapshot);
+
+      if (cleanBatch.length > 0) {
+        setLeads((prev) => [...dedupeLeadList(cleanBatch, prev), ...prev]);
+      }
+
+      const totalForCampaign =
+        leadsRef.current.filter((l) => l.campaign_id === campId && !l.deleted_at).length + cleanBatch.length;
+
+      setCampaigns((prev) =>
+        prev.map((c) =>
+          c.id === campId
+            ? {
+                ...c,
+                status: totalForCampaign > 0 ? 'completed' : errorMsg ? 'failed' : 'completed',
+                progress: totalForCampaign,
+              }
+            : c
+        )
+      );
+
+      if (errorMsg && totalForCampaign === 0) {
+        setCampaignErrors((prev) => ({ ...prev, [campId]: errorMsg }));
+      }
+
+      return cleanBatch.length;
+    },
+    [currentUser]
+  );
+
+  const runCampaignDiscovery = useCallback(
+    async (id: number): Promise<number> => {
+      const targetCamp = campaignsRef.current.find((c) => c.id === id);
+      if (!targetCamp) return 0;
+      return executeDiscoveryForCampaign(targetCamp);
+    },
+    [executeDiscoveryForCampaign]
+  );
+
   const createCampaign = useCallback(
-    async (data: {
-      name: string;
-      country: TargetCountry;
-      state_province?: string;
-      cities: string[];
-      industry: string;
-      sub_industry?: string;
-      target_quantity: number;
-      min_quality_score: number;
-      discovery_channels: string[];
-      website_filter: WebsiteBranch;
-      personal_email_enabled: boolean;
-      phone_enabled: boolean;
-      industry_stack_id?: string;
-    }): Promise<Campaign> => {
+    async (
+      data: {
+        name: string;
+        country: TargetCountry;
+        state_province?: string;
+        cities: string[];
+        industry: string;
+        sub_industry?: string;
+        target_quantity: number;
+        min_quality_score: number;
+        discovery_channels: string[];
+        website_filter: WebsiteBranch;
+        personal_email_enabled: boolean;
+        phone_enabled: boolean;
+        industry_stack_id?: string;
+      },
+      options?: { waitForDiscovery?: boolean }
+    ): Promise<Campaign> => {
       const newId = Date.now();
       const campaignName =
         data.name.trim() ||
@@ -1131,65 +1260,22 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         data_mode: 'live',
       };
 
+      campaignsRef.current = [newCampaign, ...campaignsRef.current];
       setCampaigns((prev) => [newCampaign, ...prev]);
 
-      // Fetch real live businesses with HTTP-verified websites & crawled socials first
-      const requestedTarget = Math.min(Math.max(1, data.target_quantity), 250);
-      let discoveredItems: DiscoveredBusinessInput[] = [];
-      try {
-        const currentLeads = leadsRef.current;
-        const excludeNames = currentLeads.map((l) => l.name).filter(Boolean).slice(0, 300);
-        const excludeDomains = currentLeads
-          .map((l) => {
-            if (!l.website_url) return '';
-            try {
-              return new URL(l.website_url).hostname.replace(/^www\./, '').toLowerCase();
-            } catch {
-              return '';
-            }
-          })
-          .filter(Boolean)
-          .slice(0, 300);
-
-        const res = await fetch('/api/discover-leads', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            country: data.country,
-            cities: data.cities,
-            industry: data.industry,
-            sub_industry: data.sub_industry,
-            industry_stack_id: resolvedStack,
-            website_filter: data.website_filter,
-            target: Math.min(requestedTarget, 150),
-            excludeNames,
-            excludeDomains,
-          }),
-        });
-        const json = await res.json().catch(() => ({}));
-        if (res.ok && Array.isArray(json?.leads)) {
-          discoveredItems = json.leads;
-        }
-      } catch (err) {
-        console.warn('Live business discovery endpoint unavailable, falling back:', err);
+      const discoveryPromise = executeDiscoveryForCampaign(newCampaign);
+      if (options?.waitForDiscovery) {
+        const count = await discoveryPromise;
+        return {
+          ...newCampaign,
+          status: count > 0 ? 'completed' : 'failed',
+          progress: count,
+        };
       }
 
-      const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
-      const currentSnapshot = leadsRef.current;
-      const realLeads = mapDiscoveredBusinessesToLeads(discoveredItems, newCampaign, currentSnapshot, {
-        senderName: senderLabel,
-      });
-      const cleanBatch = dedupeLeadList(realLeads, currentSnapshot);
-
-      setLeads((prev) => [...dedupeLeadList(cleanBatch, prev), ...prev]);
-
-      setCampaigns((prev) =>
-        prev.map((c) => (c.id === newId ? { ...c, progress: cleanBatch.length } : c))
-      );
-
-      return { ...newCampaign, progress: cleanBatch.length };
+      return newCampaign;
     },
-    [currentUser]
+    [executeDiscoveryForCampaign]
   );
 
   const verifyLeadLinks = useCallback(
@@ -1326,11 +1412,12 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const completeCampaign = useCallback((id: number) => {
+    if (activeDiscoveryIdsRef.current.has(id)) return;
     setCampaigns((prev) =>
       prev.map((c) => {
         if (c.id !== id) return c;
         const realCount = leadsRef.current.filter((l) => l.campaign_id === id && !l.deleted_at).length;
-        return { ...c, status: 'completed', progress: realCount };
+        return { ...c, status: realCount > 0 ? 'completed' : c.status === 'failed' ? 'failed' : 'completed', progress: realCount };
       })
     );
   }, []);
@@ -2171,6 +2258,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         addUser,
         updateUser,
         getCampaign,
+        campaignErrors,
+        activeDiscoveryIds,
+        runCampaignDiscovery,
         createCampaign,
         verifyLeadLinks,
         deleteCampaigns,

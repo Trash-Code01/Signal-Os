@@ -95,8 +95,9 @@ export default function JobsPage() {
   const {
     campaigns,
     leads,
-    resumeCampaign,
-    completeCampaign,
+    activeDiscoveryIds,
+    campaignErrors,
+    runCampaignDiscovery,
     currentUser,
   } = useAppStore();
 
@@ -110,76 +111,73 @@ export default function JobsPage() {
     phone_enabled: currentUser.phone_enabled,
   });
 
-  // ─── Simulation state ────────────────────────────────────────────────────
+  // ─── Live pipeline stage progress ────────────────────────────────────────
   const [simStages, setSimStages] = useState<StageSim[]>(
     PIPELINE_STAGES.map((s) => ({ key: s.key, status: 'pending', pct: 0 }))
   );
   const [simRunning, setSimRunning] = useState(false);
   const [simDone, setSimDone] = useState(false);
   const [simStartTime, setSimStartTime] = useState<number | null>(null);
+  const [finalElapsed, setFinalElapsed] = useState<string>('—');
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const completedRef = useRef(false);
 
+  const isBackendRunning = Boolean(
+    campaign && (campaign.status === 'running' || activeDiscoveryIds.includes(campaign.id))
+  );
   const elapsed = useElapsed(simRunning);
 
-  // When campaign changes, reset sim if still running
+  // Sync stage animation directly to real backend discovery status
   useEffect(() => {
     if (!campaign) return;
-    if (campaign.status === 'running') {
-      // Start simulation fresh
-      completedRef.current = false;
+    if (isBackendRunning) {
       setSimDone(false);
       setSimStages(PIPELINE_STAGES.map((s) => ({ key: s.key, status: 'pending', pct: 0 })));
       setSimRunning(true);
-      setSimStartTime(Date.now());
-    } else if (campaign.status === 'completed') {
-      // Show fully completed state
+      setSimStartTime((prev) => prev || Date.now());
+    } else if (campaign.status === 'completed' || campaign.status === 'completed_partial' || campaign.status === 'failed') {
       setSimStages(PIPELINE_STAGES.map((s) => ({ key: s.key, status: 'done', pct: 100 })));
-      setSimRunning(false);
+      setSimRunning((wasRunning) => {
+        if (wasRunning && simStartTime) {
+          const secs = Math.max(1, Math.round((Date.now() - simStartTime) / 1000));
+          setFinalElapsed(`${Math.floor(secs / 60)}m ${secs % 60}s`);
+        }
+        return false;
+      });
       setSimDone(true);
     } else {
       setSimRunning(false);
       setSimDone(false);
       setSimStages(PIPELINE_STAGES.map((s) => ({ key: s.key, status: 'pending', pct: 0 })));
     }
-  }, [campaign?.id, campaign?.status]);
+  }, [campaign?.id, campaign?.status, isBackendRunning]);
 
-  // Tick the simulation every 150ms
+  // Smooth stage indicator while backend `/api/discover-leads` runs (never completes early before real results arrive)
   useEffect(() => {
     if (!simRunning || simStartTime === null) return;
 
     const tick = () => {
-      const elapsed = Date.now() - simStartTime;
-
-      let allDone = true;
+      const elapsedMs = Date.now() - simStartTime;
       const updated: StageSim[] = PIPELINE_STAGES.map((stageDef, idx) => {
         const start = idx === 0 ? 0 : PIPELINE_STAGES[idx - 1].durationMs;
         const end = stageDef.durationMs;
         const stageDuration = end - start;
 
-        if (elapsed < start) {
-          allDone = false;
+        if (elapsedMs < start) {
           return { key: stageDef.key, status: 'pending' as const, pct: 0 };
         }
-        if (elapsed >= end) {
+        if (idx === PIPELINE_STAGES.length - 1) {
+          const pct = Math.min(92, Math.max(10, Math.round(((elapsedMs - start) / stageDuration) * 90)));
+          return { key: stageDef.key, status: 'running' as const, pct };
+        }
+        if (elapsedMs >= end) {
           return { key: stageDef.key, status: 'done' as const, pct: 100 };
         }
-        allDone = false;
-        const stageElapsed = elapsed - start;
-        const pct = Math.min(99, Math.round((stageElapsed / stageDuration) * 100));
+        const stageElapsed = elapsedMs - start;
+        const pct = Math.min(95, Math.round((stageElapsed / stageDuration) * 100));
         return { key: stageDef.key, status: 'running' as const, pct };
       });
 
       setSimStages(updated);
-
-      if (allDone && !completedRef.current) {
-        completedRef.current = true;
-        setSimRunning(false);
-        setSimDone(true);
-        if (campaign) {
-          completeCampaign(campaign.id);
-        }
-      }
     };
 
     intervalRef.current = setInterval(tick, 150);
@@ -188,29 +186,29 @@ export default function JobsPage() {
     };
   }, [simRunning, simStartTime, campaign?.id]);
 
-  // ─── Stats computed from leads ──────────────────────────────────────────
+  // ─── Exact real stats computed strictly from campLeads ───────────────────
   const campLeads = leads.filter(
     (l) => l.campaign_id === selectedCampaignId && !l.deleted_at
   );
   const target = campaign?.target || 20;
-  const discovered = simDone ? Math.max(campLeads.length, target) : Math.max(campLeads.length, simRunning ? Math.round(target * (simStages[0]?.pct / 100)) : 0);
-  const qualified  = simDone ? Math.max(campLeads.filter(l => l.commercial_score >= (campaign?.min_score || 70)).length, Math.floor(target * 0.85)) : Math.round(discovered * (simStages[1]?.pct / 100));
-  const enriched   = simDone ? Math.floor(qualified * 0.92) : Math.round(qualified * (simStages[2]?.pct / 100));
-  const staged     = simDone ? Math.floor(enriched * 0.88) : Math.round(enriched * (simStages[3]?.pct / 100));
+  const discovered = campLeads.length;
+  const qualified = campLeads.filter((l) => l.commercial_score >= (campaign?.min_score || 70)).length;
+  const enriched = campLeads.filter((l) => (l.crawled_emails?.length || 0) > 0 || Boolean(l.website_url)).length;
+  const staged = campLeads.length;
 
-  const yieldPct = Math.round((qualified / Math.max(1, target)) * 100);
-  const shortfall = Math.max(0, target - qualified);
+  const yieldPct = Math.round((discovered / Math.max(1, target)) * 100);
+  const shortfall = simRunning ? 0 : Math.max(0, target - discovered);
+  const campaignErr = campaign ? campaignErrors[campaign.id] : undefined;
 
-  // ─── Start / resume pipeline ─────────────────────────────────────────────
+  // ─── Start / re-run real backend discovery ──────────────────────────────
   const handleResume = useCallback(() => {
     if (!campaign) return;
-    completedRef.current = false;
     setSimDone(false);
-    setSimStages(PIPELINE_STAGES.map((s) => ({ key: s.key, status: 'pending', pct: 0 })));
-    setSimRunning(true);
     setSimStartTime(Date.now());
-    resumeCampaign(campaign.id);
-  }, [campaign, resumeCampaign]);
+    setSimRunning(true);
+    setSimStages(PIPELINE_STAGES.map((s) => ({ key: s.key, status: 'pending', pct: 0 })));
+    void runCampaignDiscovery(campaign.id);
+  }, [campaign, runCampaignDiscovery]);
 
   // ─── Stage icon ──────────────────────────────────────────────────────────
   const statusIcon = (status: 'pending' | 'running' | 'done') => {
@@ -251,12 +249,12 @@ export default function JobsPage() {
     );
   }
 
-  // Map sim stages to display data (count/total based on live stats)
+  // Map sim stages to real lead counts once completed or running progress
   const stageCountMap: Record<string, { count: number; total: number }> = {
-    discovery: { count: simDone ? Math.max(discovered, target) : Math.round(target * (simStages[0]?.pct / 100)), total: target },
-    crawler:   { count: simDone ? qualified : Math.round(discovered * (simStages[1]?.pct / 100)), total: Math.max(1, discovered || target) },
-    enrichment:{ count: simDone ? enriched : Math.round(qualified * (simStages[2]?.pct / 100)), total: Math.max(1, qualified || Math.round(target * 0.85)) },
-    ai_sdr:    { count: simDone ? staged : Math.round(enriched * (simStages[3]?.pct / 100)), total: Math.max(1, enriched || Math.round(target * 0.75)) },
+    discovery: { count: simRunning ? Math.round(target * (simStages[0]?.pct / 100)) : discovered, total: target },
+    crawler:   { count: simRunning ? Math.round(target * (simStages[1]?.pct / 100)) : discovered, total: simRunning ? target : Math.max(1, discovered) },
+    enrichment:{ count: simRunning ? Math.round(target * (simStages[2]?.pct / 100)) : enriched,   total: simRunning ? target : Math.max(1, discovered) },
+    ai_sdr:    { count: simRunning ? Math.round(target * (simStages[3]?.pct / 100)) : staged,     total: simRunning ? target : Math.max(1, discovered) },
   };
 
   return (
@@ -292,15 +290,15 @@ export default function JobsPage() {
         </div>
       </div>
 
-      {/* KPI Stats */}
+      {/* KPI Stats (Strictly real counts once discovery completes) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: 'Elapsed',      value: simRunning ? elapsed : (simDone ? '0m 14s' : '—'), icon: <Clock className="w-4 h-4 text-blue-600" /> },
-          { label: 'Discovered',   value: `${simDone ? Math.max(discovered, target) : Math.round(target * (simStages[0]?.pct / 100))} leads` },
-          { label: 'Qualified',    value: `${qualified} leads`,  color: 'text-emerald-700' },
-          { label: 'Enriched',     value: `${enriched}`,         color: 'text-blue-700' },
-          { label: 'Target Yield', value: `${simDone ? yieldPct : Math.round(yieldPct * ((simStages[1]?.pct || 0) / 100))}%` },
-          { label: 'Shortfall',    value: `${simDone ? shortfall : target}`, color: !simDone || shortfall > 0 ? 'text-amber-700' : 'text-slate-400' },
+          { label: 'Elapsed',      value: simRunning ? elapsed : finalElapsed, icon: <Clock className="w-4 h-4 text-blue-600" /> },
+          { label: 'Discovered',   value: simRunning ? `Scanning…` : `${discovered} leads` },
+          { label: 'Qualified',    value: simRunning ? `…` : `${qualified} leads`, color: 'text-emerald-700' },
+          { label: 'Enriched',     value: simRunning ? `…` : `${enriched}`,        color: 'text-blue-700' },
+          { label: 'Target Yield', value: simRunning ? `…` : `${yieldPct}%` },
+          { label: 'Shortfall',    value: simRunning ? `…` : `${shortfall}`,       color: shortfall > 0 ? 'text-amber-700' : 'text-slate-400' },
         ].map((stat) => (
           <div key={stat.label} className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
             <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold block mb-1">{stat.label}</span>
@@ -433,13 +431,13 @@ export default function JobsPage() {
               className="px-3.5 py-2 rounded-lg bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition flex items-center gap-1.5"
             >
               <Users className="w-3.5 h-3.5 text-slate-500" />
-              <span>View Leads ({campLeads.length || (simDone ? target : '…')})</span>
+              <span>View Leads ({campLeads.length})</span>
             </Link>
 
             <Link
               to={`/outreach?campaign=${campaign.id}&country=${encodeURIComponent(campaign.country || 'India')}&stack=${encodeURIComponent(campaign.industry_stack_id || campaign.industry)}`}
               className={`px-4 py-2 rounded-lg text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-xs cursor-pointer ${
-                simDone || campaign.status === 'completed'
+                !simRunning && campLeads.length > 0
                   ? 'bg-blue-600 hover:bg-blue-700'
                   : 'bg-slate-400 pointer-events-none'
               }`}
@@ -483,14 +481,32 @@ export default function JobsPage() {
         </div>
       )}
 
-      {/* Success banner */}
-      {simDone && (
+      {/* Completion or Zero-Results Diagnostic Banner */}
+      {simDone && campLeads.length > 0 && (
         <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-medium">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           <span>
-            Pipeline complete — <strong>{Math.max(campLeads.length, target)} leads</strong> discovered and enriched for{' '}
-            <strong>{campaign.name}</strong>. Click "Launch Outreach Campaign" to send cold emails via Hostinger SMTP.
+            Pipeline complete — <strong>{campLeads.length} real leads</strong> discovered and verified for{' '}
+            <strong>{campaign.name}</strong>. Click "View Leads ({campLeads.length})" or "Launch Outreach Campaign".
           </span>
+        </div>
+      )}
+
+      {simDone && campLeads.length === 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong>0 live leads saved for this campaign.</strong>{' '}
+              <span>{campaignErr || 'Click Retry Discovery to run live OSM + website extraction again.'}</span>
+            </div>
+          </div>
+          <button
+            onClick={handleResume}
+            className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-semibold shrink-0 cursor-pointer"
+          >
+            Retry Discovery
+          </button>
         </div>
       )}
     </div>

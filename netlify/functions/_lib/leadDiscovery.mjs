@@ -642,7 +642,10 @@ export async function findBusinessWebsite(name, city = '', industryId = '', subI
     }
   }
 
+  const probeDeadline = Date.now() + 4500;
+  let probeCount = 0;
   for (const raw of candidateUrls) {
+    if (probeCount >= 3 || Date.now() > probeDeadline) break;
     const norm = normalizeHttpUrl(raw);
     if (!norm) continue;
     try {
@@ -662,11 +665,12 @@ export async function findBusinessWebsite(name, city = '', industryId = '', subI
           : tokenMatches.length >= 1 || (acronym.length >= 3 && u.hostname.toLowerCase().includes(acronym.slice(0, 3)));
       if (!hasStrongDomainMatch && tokenMatches.length === 0) continue;
 
+      probeCount += 1;
       const probe = await fetch(u.origin, {
         method: 'GET',
         redirect: 'follow',
         headers: BROWSER_HEADERS,
-        signal: AbortSignal.timeout(2400),
+        signal: AbortSignal.timeout(2200),
       });
       if (probe.status < 500 && probe.status !== 404 && probe.status !== 410) {
         const htmlSample = (await probe.text()).slice(0, 20000);
@@ -1086,7 +1090,9 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
 
   const profile = getIndustryProfile(options.industry || options.industry_stack_id || '', options.sub_industry || '');
   const timeoutMs = Number(options.timeoutMs || 4200);
+  const subTimeoutMs = Number(options.subTimeoutMs || 2600);
   const maxPages = Math.min(Math.max(1, Number(options.maxPages || 6)), 8);
+  const skipSitemap = Boolean(options.skipSitemap);
 
   const fetchHtml = async (url, ms) => {
     try {
@@ -1109,10 +1115,19 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
     }
   };
 
-  // Run Homepage fetch + Sitemap scan in parallel for speed!
+  // Run Homepage fetch (+ Sitemap scan unless fastDiscovery skipped it) in parallel
+  const emptySitemap = {
+    sitemap_found: false,
+    sitemap_url: null,
+    sitemap_total_urls: 0,
+    sitemap_urls: [],
+    important_pages_present: [],
+    important_pages_map: [],
+    important_pages_missing: [],
+  };
   const [firstHomeRes, sitemapInfo] = await Promise.all([
     fetchHtml(normalized, timeoutMs),
-    discoverWebsiteSitemap(normalized, profile),
+    skipSitemap ? Promise.resolve(emptySitemap) : discoverWebsiteSitemap(normalized, profile),
   ]);
 
   let homeRes = firstHomeRes;
@@ -1204,7 +1219,7 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
   if (subLinks.length > 0) {
     const subResults = await Promise.allSettled(
       subLinks.map(async (link) => {
-        const res = await fetchHtml(link.url, 3200);
+        const res = await fetchHtml(link.url, subTimeoutMs);
         return { link, res };
       })
     );
@@ -1486,6 +1501,8 @@ async function fetchOsmBatchTags(features = []) {
 }
 
 export async function discoverLiveBusinesses(params = {}) {
+  const discoveryStart = Date.now();
+  const discoveryDeadline = discoveryStart + 24000;
   const country = String(params.country || 'USA').trim();
   const rawCities =
     Array.isArray(params.cities) && params.cities.length > 0
@@ -1798,13 +1815,16 @@ export async function discoverLiveBusinesses(params = {}) {
     return { success: true, leads: [], source: 'osm_multi_live', discoveredCount: 0 };
   }
 
-  // 2. Batch lookup OSM tags ONLY for features not already hydrated by Nominatim/OSM grid
-  const maxLookup = Math.min(photonFeatures.length, 150);
+  // 2. Batch lookup OSM tags ONLY for top candidates not already hydrated by Nominatim/OSM grid
+  const maxLookup = Math.min(photonFeatures.length, Math.max(target * 3 + 15, 45), 120);
   const needsOsmTags = photonFeatures
     .slice(0, maxLookup)
     .filter((f) => !nomByKey.has(`${f.properties.osm_type}${f.properties.osm_id}`));
-  if (needsOsmTags.length > 0) {
-    const batchMap = await fetchOsmBatchTags(needsOsmTags);
+  if (needsOsmTags.length > 0 && Date.now() < discoveryDeadline - 5000) {
+    const batchMap = await Promise.race([
+      fetchOsmBatchTags(needsOsmTags),
+      new Promise((resolve) => setTimeout(() => resolve(new Map()), Math.max(3000, discoveryDeadline - Date.now() - 4000))),
+    ]);
     for (const [k, v] of batchMap.entries()) {
       nomByKey.set(k, v);
     }
@@ -1875,68 +1895,84 @@ export async function discoverLiveBusinesses(params = {}) {
       return true;
     });
 
-  // 2b. Only resolve missing websites via search when OSM yielded fewer websites than target
+  // 2b. Only resolve missing websites via search when OSM yielded fewer websites than target and time remains
   const existingWebsiteCount = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).length;
   const missingSiteCandidates =
-    existingWebsiteCount < target && websiteFilter !== 'no_website'
-      ? mergedCandidates.filter((c) => !c.rawWebsite).slice(0, 6)
+    existingWebsiteCount < target && websiteFilter !== 'no_website' && Date.now() < discoveryDeadline - 7000
+      ? mergedCandidates.filter((c) => !c.rawWebsite).slice(0, 5)
       : [];
   if (missingSiteCandidates.length > 0) {
-    await Promise.allSettled(
-      missingSiteCandidates.map(async (c) => {
-        const found = await findBusinessWebsite(c.name, c.city, industryKey, subIndustry);
-        if (found) c.rawWebsite = found;
-      })
-    );
+    await Promise.race([
+      Promise.allSettled(
+        missingSiteCandidates.map(async (c) => {
+          const found = await findBusinessWebsite(c.name, c.city, industryKey, subIndustry);
+          if (found) c.rawWebsite = found;
+        })
+      ),
+      new Promise((resolve) => setTimeout(resolve, 4500)),
+    ]);
   }
 
-  // 3. Verify websites, scan sitemaps, & crawl key pages in parallel (prioritizing Contact/About/Homepage)
+  // 3. Fast parallel verification & Contact/Homepage email crawl (deep sitemap runs per-lead on pitch generation)
   const verifyCap =
-    websiteFilter === 'has_website'
-      ? Math.min(Math.max(target * 3, 25), 55)
-      : Math.min(Math.max(target + 10, 22), 40);
+    websiteFilter === 'no_website'
+      ? Math.min(target + 4, 14)
+      : websiteFilter === 'has_website'
+      ? Math.min(Math.max(target * 2 + 6, 18), 35)
+      : Math.min(Math.max(target + 6, 16), 28);
   const withWebsiteCandidates = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).slice(0, verifyCap);
   const siteChecks = new Map();
 
-  await Promise.allSettled(
-    withWebsiteCandidates.map(async (c, idx) => {
-      const maxPages = idx < Math.min(target, 20) ? 3 : 2;
-      const check = await crawlWebsiteMainPages(c.rawWebsite, {
-        timeoutMs: 3200,
-        maxPages,
-        industry: industryKey,
-        sub_industry: subIndustry,
-        skipEmailVerification: true, // Verify combined candidate emails in one batch below
-      });
-      siteChecks.set(c.osmKey, check);
-    })
-  );
+  const remainingCrawlMs = Math.max(3500, discoveryDeadline - Date.now() - 2500);
+  await Promise.race([
+    Promise.allSettled(
+      withWebsiteCandidates.map(async (c, idx) => {
+        const maxPages = idx < Math.min(target + 2, 16) ? 2 : 1;
+        const check = await crawlWebsiteMainPages(c.rawWebsite, {
+          timeoutMs: 2600,
+          subTimeoutMs: 2000,
+          maxPages,
+          skipSitemap: true,
+          industry: industryKey,
+          sub_industry: subIndustry,
+          skipEmailVerification: true, // Verify combined candidate emails in one batch below
+        });
+        siteChecks.set(c.osmKey, check);
+      })
+    ),
+    new Promise((resolve) => setTimeout(resolve, remainingCrawlMs)),
+  ]);
 
-  // 3b. Recover dead OSM URLs only if reachable websites are still below target
+  // 3b. Recover dead OSM URLs only if reachable websites are still below target and >= 5s budget remains
   const reachableSoFar = Array.from(siteChecks.values()).filter((ch) => ch?.reachable).length;
   const deadSiteCandidates =
-    reachableSoFar < target
-      ? withWebsiteCandidates.filter((c) => siteChecks.get(c.osmKey)?.reachable === false).slice(0, 4)
+    reachableSoFar < target && Date.now() < discoveryDeadline - 5000
+      ? withWebsiteCandidates.filter((c) => siteChecks.get(c.osmKey)?.reachable === false).slice(0, 3)
       : [];
   if (deadSiteCandidates.length > 0) {
-    await Promise.allSettled(
-      deadSiteCandidates.map(async (c) => {
-        const recovered = await findBusinessWebsite(c.name, c.city, industryKey, subIndustry);
-        if (recovered && recovered !== c.rawWebsite) {
-          c.rawWebsite = recovered;
-          const recheck = await crawlWebsiteMainPages(recovered, {
-            timeoutMs: 3800,
-            maxPages: 4,
-            industry: industryKey,
-            sub_industry: subIndustry,
-            skipEmailVerification: true,
-          });
-          if (recheck.reachable) {
-            siteChecks.set(c.osmKey, recheck);
+    await Promise.race([
+      Promise.allSettled(
+        deadSiteCandidates.map(async (c) => {
+          const recovered = await findBusinessWebsite(c.name, c.city, industryKey, subIndustry);
+          if (recovered && recovered !== c.rawWebsite) {
+            c.rawWebsite = recovered;
+            const recheck = await crawlWebsiteMainPages(recovered, {
+              timeoutMs: 2600,
+              subTimeoutMs: 2000,
+              maxPages: 2,
+              skipSitemap: true,
+              industry: industryKey,
+              sub_industry: subIndustry,
+              skipEmailVerification: true,
+            });
+            if (recheck.reachable) {
+              siteChecks.set(c.osmKey, recheck);
+            }
           }
-        }
-      })
-    );
+        })
+      ),
+      new Promise((resolve) => setTimeout(resolve, 4500)),
+    ]);
   }
 
   // Batch-verify all discovered emails (OSM + crawled) through free DNS MX + Disify checks

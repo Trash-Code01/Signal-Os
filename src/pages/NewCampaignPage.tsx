@@ -107,23 +107,26 @@ export default function NewCampaignPage() {
       `${countryProfile.flag} ${country} ${effectiveIndustryName} (${websiteBranch === 'no_website' ? 'No-Web' : 'Audit'})`;
 
     try {
-      const newCampaign = await createCampaign({
-        name: generatedName,
-        country,
-        state_province: citiesList[0] || '',
-        cities: citiesList.length ? citiesList : ['Metropolitan District'],
-        industry: isCustomIndustry ? customSlug || 'custom' : selectedStack.id,
-        sub_industry: isCustomIndustry ? customIndustry.trim() : selectedStack.name,
-        target_quantity: Number(targetQuantity),
-        min_quality_score: Number(minScore),
-        discovery_channels: channels,
-        website_filter: websiteBranch,
-        personal_email_enabled: lookupOptions.personal_email_enabled,
-        phone_enabled: lookupOptions.phone_enabled,
-        industry_stack_id: isCustomIndustry ? 'custom' : selectedStackId,
-      });
+      const newCampaign = await createCampaign(
+        {
+          name: generatedName,
+          country,
+          state_province: citiesList[0] || '',
+          cities: citiesList.length ? citiesList : ['Metropolitan District'],
+          industry: isCustomIndustry ? customSlug || 'custom' : selectedStack.id,
+          sub_industry: isCustomIndustry ? customIndustry.trim() : selectedStack.name,
+          target_quantity: Number(targetQuantity),
+          min_quality_score: Number(minScore),
+          discovery_channels: channels,
+          website_filter: websiteBranch,
+          personal_email_enabled: lookupOptions.personal_email_enabled,
+          phone_enabled: lookupOptions.phone_enabled,
+          industry_stack_id: isCustomIndustry ? 'custom' : selectedStackId,
+        },
+        { waitForDiscovery: false }
+      );
 
-      // Route to jobs discovery page with immediate outreach trigger
+      // Navigate immediately to the live Pipeline Execution Monitor while discovery runs
       navigate(`/jobs?campaign=${newCampaign.id}`);
     } catch {
       setError('Could not launch campaign. Please retry.');

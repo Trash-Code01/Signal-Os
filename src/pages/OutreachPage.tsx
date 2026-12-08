@@ -391,24 +391,27 @@ export default function OutreachPage() {
       : stack.id;
 
     try {
-      const newCampaign = await createCampaign({
-        name: `${quickGenCountry} ${citiesList.slice(0, 2).join(' + ') || 'Metro'} ${industryLabel} Run`,
-        country: quickGenCountry,
-        cities: citiesList.length ? citiesList : ['Metropolitan'],
-        industry: industrySlug,
-        sub_industry: industryLabel,
-        target_quantity: Number(quickGenQuantity),
-        min_quality_score: 75,
-        discovery_channels: ['google_maps', 'web_crawler', 'business_directories'],
-        website_filter: 'has_website',
-        personal_email_enabled: true,
-        phone_enabled: true,
-        industry_stack_id: isCustom ? 'custom' : stack.id,
-      });
+      const newCampaign = await createCampaign(
+        {
+          name: `${quickGenCountry} ${citiesList.slice(0, 2).join(' + ') || 'Metro'} ${industryLabel} Run`,
+          country: quickGenCountry,
+          cities: citiesList.length ? citiesList : ['Metropolitan'],
+          industry: industrySlug,
+          sub_industry: industryLabel,
+          target_quantity: Number(quickGenQuantity),
+          min_quality_score: 75,
+          discovery_channels: ['google_maps', 'web_crawler', 'business_directories'],
+          website_filter: 'has_website',
+          personal_email_enabled: true,
+          phone_enabled: true,
+          industry_stack_id: isCustom ? 'custom' : stack.id,
+        },
+        { waitForDiscovery: true }
+      );
 
       setShowQuickGenModal(false);
       setSelectedCampaignId(newCampaign.id);
-      showToast(`Generated ${newCampaign.progress || newCampaign.target} unique leads for ${newCampaign.name}!`);
+      showToast(`Discovered ${newCampaign.progress} unique leads for ${newCampaign.name}!`);
     } finally {
       setIsGenerating(false);
     }

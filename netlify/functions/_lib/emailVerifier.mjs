@@ -30,6 +30,8 @@ const JUNK_LOCAL_PARTS = new Set([
 ]);
 
 const mxCache = new Map();
+const disifyDomainCache = new Map();
+let disifyConsecutiveFailures = 0;
 
 export function normalizeEmailCandidate(raw = '') {
   let clean = String(raw || '')
@@ -57,7 +59,7 @@ async function resolveDomainMx(domain) {
   try {
     const records = await Promise.race([
       dns.resolveMx(domain),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('DNS_TIMEOUT')), 3500)),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DNS_TIMEOUT')), 2000)),
     ]);
     const validHosts = (records || [])
       .map((r) => String(r?.exchange || '').replace(/\.$/, '').toLowerCase())
@@ -75,16 +77,29 @@ async function resolveDomainMx(domain) {
   return result;
 }
 
-async function checkDisifyApi(email) {
+async function checkDisifyApi(email, domain) {
+  if (disifyConsecutiveFailures >= 3) return null;
+  if (domain && disifyDomainCache.has(domain)) {
+    return disifyDomainCache.get(domain);
+  }
   try {
     const res = await fetch(`https://www.disify.com/api/email/${encodeURIComponent(email)}`, {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(2000),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      disifyConsecutiveFailures += 1;
+      return null;
+    }
     const data = await res.json();
-    return data && typeof data === 'object' ? data : null;
+    if (data && typeof data === 'object') {
+      disifyConsecutiveFailures = 0;
+      if (domain) disifyDomainCache.set(domain, data);
+      return data;
+    }
+    return null;
   } catch {
+    disifyConsecutiveFailures += 1;
     return null;
   }
 }
@@ -112,7 +127,7 @@ export async function verifyEmailDeliverability(rawEmail) {
 
   const [mx, disify] = await Promise.all([
     resolveDomainMx(domain),
-    checkDisifyApi(email),
+    checkDisifyApi(email, domain),
   ]);
 
   if (disify) {
@@ -153,10 +168,10 @@ export async function filterVerifiedEmails(emails = []) {
     return { verified: [], rejected: [] };
   }
 
-  // Run in bounded batches of 15 so large campaigns verify all candidates without throttling Disify
+  // Run in bounded batches of 25 so large campaigns verify quickly without throttling Disify
   const results = [];
-  for (let i = 0; i < unique.length; i += 15) {
-    const chunk = unique.slice(i, i + 15);
+  for (let i = 0; i < unique.length; i += 25) {
+    const chunk = unique.slice(i, i + 25);
     const chunkRes = await Promise.all(chunk.map((em) => verifyEmailDeliverability(em)));
     results.push(...chunkRes);
   }
