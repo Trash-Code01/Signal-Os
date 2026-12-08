@@ -258,9 +258,22 @@ function decodeHtmlEntities(str = '') {
     .trim();
 }
 
+function extractMetaDescription(html = '') {
+  const matches = String(html || '').matchAll(/<meta\b[^>]{1,800}>/gi);
+  for (const m of matches) {
+    const tag = m[0];
+    if (!/\bname\s*=\s*(?:"description"|'description'|description\b)/i.test(tag)) continue;
+    const contentMatch = tag.match(/\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    if (contentMatch) {
+      return decodeHtmlEntities(contentMatch[1] ?? contentMatch[2] ?? '');
+    }
+  }
+  return '';
+}
+
 function extractCtaButtons(html = '') {
   const ctas = new Set();
-  const matches = html.matchAll(/<(?:a|button)[^>]*>([\s\S]*?)<\/(?:a|button)>/gi);
+  const matches = html.matchAll(/<(?:a|button)[^>]{0,400}>([\s\S]{1,400}?)<\/(?:a|button)>/gi);
   for (const m of matches) {
     const text = decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' '));
     if (!text || text.length < 3 || text.length > 65) continue;
@@ -274,13 +287,9 @@ function extractCtaButtons(html = '') {
 function extractPageSignals(html = '', pageUrl = '', profile = null) {
   const cleanHtml = String(html || '');
   const resolvedProfile = profile || getIndustryProfile();
-  const title = decodeHtmlEntities(cleanHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
-  const metaDesc = decodeHtmlEntities(
-    cleanHtml.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i)?.[1] ||
-      cleanHtml.match(/<meta[^>]+content=["']([\s\S]*?)["'][^>]+name=["']description["']/i)?.[1] ||
-      ''
-  );
-  const headings = [...cleanHtml.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)]
+  const title = decodeHtmlEntities(cleanHtml.match(/<title[^>]*>([\s\S]{0,500}?)<\/title>/i)?.[1] || '');
+  const metaDesc = extractMetaDescription(cleanHtml);
+  const headings = [...cleanHtml.matchAll(/<h[1-3]\b[^>]{0,300}>([\s\S]{1,500}?)<\/h[1-3]>/gi)]
     .map((m) => decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' ')))
     .filter((h) => h.length > 2 && h.length < 140)
     .slice(0, 10);
@@ -314,7 +323,7 @@ function extractPageSignals(html = '', pageUrl = '', profile = null) {
 
   const hasViewportMeta = /<meta[^>]+name=["']viewport["']/i.test(cleanHtml);
   const hasContactForm =
-    /<form[\s>]/i.test(cleanHtml) && !/search/i.test(cleanHtml.match(/<form[\s\S]{0,120}>/i)?.[0] || '');
+    /<form[\s>]/i.test(cleanHtml) && !/search/i.test(cleanHtml.match(/<form[^>]{0,160}>/i)?.[0] || '');
 
   let cms = 'Custom / HTML';
   if (/wixstatic\.com|wixsite|x-wix-/i.test(lowerHtml)) cms = 'Wix';
@@ -403,7 +412,7 @@ function extractMainInternalLinks(html = '', baseUrl = '') {
 
   const candidates = [];
   const seen = new Set([base.href.replace(/\/+$/, '')]);
-  const linkRegex = /<a[^>]+href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const linkRegex = /<a[^>]{1,400}\bhref=["']([^"'#]{1,400})["'][^>]{0,400}>([\s\S]{0,400}?)<\/a>/gi;
   let m;
 
   while ((m = linkRegex.exec(html)) !== null) {
@@ -674,10 +683,8 @@ export async function findBusinessWebsite(name, city = '', industryId = '', subI
       });
       if (probe.status < 500 && probe.status !== 404 && probe.status !== 410) {
         const htmlSample = (await probe.text()).slice(0, 20000);
-        const pageTitle = decodeHtmlEntities(htmlSample.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '');
-        const pageDesc = decodeHtmlEntities(
-          htmlSample.match(/<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["']/i)?.[1] || ''
-        );
+        const pageTitle = decodeHtmlEntities(htmlSample.match(/<title[^>]*>([\s\S]{0,500}?)<\/title>/i)?.[1] || '');
+        const pageDesc = extractMetaDescription(htmlSample);
         const siteText = `${u.hostname} ${pageTitle} ${pageDesc}`.toLowerCase();
         // Verify business identity match (at least 2 name tokens or full distinctive name if short)
         const siteTokenHits = cleanTokens.filter((t) => siteText.includes(t)).length;
