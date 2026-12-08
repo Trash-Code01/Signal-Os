@@ -1587,67 +1587,86 @@ export async function discoverLiveBusinesses(params = {}) {
     }
   }
 
-  // 1. Fetch real businesses in parallel from Photon (lat/lon biased) AND Nominatim Bounded Search (cloud-safe!)
+  // 1. Fetch real businesses politely across Photon (lat/lon biased) + Nominatim Bounded Search
   const featuresByCity = new Map(targetCities.map((c) => [c, []]));
   const seenOsm = new Set();
   const nomByKey = new Map();
 
   const nomQueries = [];
-  for (let kIdx = 0; kIdx < Math.min(3, kwList.length); kIdx++) {
-    for (const city of targetCities.slice(0, 3)) {
-      const coords = cityCoordsMap.get(city);
-      nomQueries.push({ keyword: kwList[kIdx], targetCity: city, coords });
+  for (const city of targetCities.slice(0, 3)) {
+    const coords = cityCoordsMap.get(city);
+    nomQueries.push({ keyword: kwList[0], targetCity: city, coords });
+    if (kwList[1] && nomQueries.length < 3) {
+      nomQueries.push({ keyword: kwList[1], targetCity: city, coords });
     }
   }
 
   const [photonResults, nomSearchResults] = await Promise.all([
-    Promise.allSettled(
-      querySpecs.slice(0, 6).map(async (spec) => {
-        const qs = new URLSearchParams({ q: spec.query, limit: '35' });
-        if (spec.coords) {
-          qs.set('lat', String(spec.coords.lat));
-          qs.set('lon', String(spec.coords.lon));
-        }
-        if (spec.osmTag) {
-          qs.set('osm_tag', spec.osmTag);
-        }
-        const url = `https://photon.komoot.io/api/?${qs.toString()}`;
-        const res = await fetch(url, {
-          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
-          signal: AbortSignal.timeout(5500),
-        });
-        if (!res.ok) return { spec, features: [] };
-        const data = await res.json();
-        return { spec, features: data?.features || [] };
-      })
-    ),
-    Promise.allSettled(
-      nomQueries.slice(0, 6).map(async (nq) => {
-        const qs = new URLSearchParams({
-          q: nq.coords ? nq.keyword : `${nq.keyword} ${nq.targetCity}`,
-          format: 'json',
-          extratags: '1',
-          addressdetails: '1',
-          limit: '40',
-        });
-        if (expectedCountryCode) qs.set('countrycodes', expectedCountryCode.toLowerCase());
-        if (nq.coords) {
-          const span = 0.14;
-          qs.set(
-            'viewbox',
-            `${nq.coords.lon - span},${nq.coords.lat + span},${nq.coords.lon + span},${nq.coords.lat - span}`
-          );
-          qs.set('bounded', '1');
-        }
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?${qs.toString()}`, {
-          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
-          signal: AbortSignal.timeout(6000),
-        });
-        if (!res.ok) return { nq, items: [] };
-        const items = await res.json();
-        return { nq, items: Array.isArray(items) ? items : [] };
-      })
-    ),
+    Promise.race([
+      Promise.allSettled(
+        querySpecs.slice(0, 4).map(async (spec) => {
+          const qs = new URLSearchParams({ q: spec.query, limit: '35' });
+          if (spec.coords) {
+            qs.set('lat', String(spec.coords.lat));
+            qs.set('lon', String(spec.coords.lon));
+          }
+          if (spec.osmTag) {
+            qs.set('osm_tag', spec.osmTag);
+          }
+          const url = `https://photon.komoot.io/api/?${qs.toString()}`;
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 4500);
+          try {
+            const res = await fetch(url, {
+              headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
+              signal: ctrl.signal,
+            });
+            if (!res.ok) return { spec, features: [] };
+            const data = await res.json();
+            return { spec, features: data?.features || [] };
+          } finally {
+            clearTimeout(tid);
+          }
+        })
+      ),
+      new Promise((resolve) => setTimeout(() => resolve([]), 5000)),
+    ]),
+    Promise.race([
+      Promise.allSettled(
+        nomQueries.slice(0, 2).map(async (nq) => {
+          const qs = new URLSearchParams({
+            q: nq.coords ? nq.keyword : `${nq.keyword} ${nq.targetCity}`,
+            format: 'json',
+            extratags: '1',
+            addressdetails: '1',
+            limit: '40',
+          });
+          if (expectedCountryCode) qs.set('countrycodes', expectedCountryCode.toLowerCase());
+          if (nq.coords) {
+            const span = 0.14;
+            qs.set(
+              'viewbox',
+              `${nq.coords.lon - span},${nq.coords.lat + span},${nq.coords.lon + span},${nq.coords.lat - span}`
+            );
+            qs.set('bounded', '1');
+          }
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), 5000);
+          try {
+            const res = await fetch(`https://nominatim.openstreetmap.org/search?${qs.toString()}`, {
+              headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
+              signal: ctrl.signal,
+            });
+            if (!res.ok) return { nq, items: [] };
+            const items = await res.json();
+            return { nq, items: Array.isArray(items) ? items : [] };
+          } finally {
+            clearTimeout(tid);
+          }
+        })
+      ),
+      new Promise((resolve) => setTimeout(() => resolve([]), 5500)),
+    ]),
   ]);
 
   const addCandidateFeature = (feature, targetCity, preloadedNom = null) => {
@@ -1975,14 +1994,16 @@ export async function discoverLiveBusinesses(params = {}) {
     ]);
   }
 
-  // Batch-verify all discovered emails (OSM + crawled) through free DNS MX + Disify checks
+  // Batch-verify all discovered emails (OSM + crawled) using fast cached DNS MX in batch discovery
   const allCandidateEmails = new Set();
   for (const c of mergedCandidates) {
     if (c.email) allCandidateEmails.add(c.email);
     const check = siteChecks.get(c.osmKey);
     for (const em of check?.emails || []) allCandidateEmails.add(em);
   }
-  const { verified: validEmailList } = await filterVerifiedEmails(Array.from(allCandidateEmails));
+  const { verified: validEmailList } = await filterVerifiedEmails(Array.from(allCandidateEmails), {
+    skipDisify: true,
+  });
   const validEmailSet = new Set(validEmailList);
 
   // Filter & build structured leads

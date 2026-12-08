@@ -108,7 +108,7 @@ async function checkDisifyApi(email, domain) {
  * Verify that an email is syntactically valid, non-disposable, and backed by live MX records
  * + Disify free verification API before surfacing or sending outreach.
  */
-export async function verifyEmailDeliverability(rawEmail) {
+export async function verifyEmailDeliverability(rawEmail, options = {}) {
   const email = normalizeEmailCandidate(rawEmail);
   if (!email) {
     return { email: null, valid: false, status: 'invalid', reason: 'invalid_syntax', mx_hosts: [] };
@@ -127,7 +127,7 @@ export async function verifyEmailDeliverability(rawEmail) {
 
   const [mx, disify] = await Promise.all([
     resolveDomainMx(domain),
-    checkDisifyApi(email, domain),
+    options.skipDisify ? Promise.resolve(null) : checkDisifyApi(email, domain),
   ]);
 
   if (disify) {
@@ -159,7 +159,7 @@ export async function verifyEmailDeliverability(rawEmail) {
   };
 }
 
-export async function filterVerifiedEmails(emails = []) {
+export async function filterVerifiedEmails(emails = [], options = {}) {
   const unique = Array.from(
     new Set((Array.isArray(emails) ? emails : []).map(normalizeEmailCandidate).filter(Boolean))
   ).slice(0, 200);
@@ -168,11 +168,10 @@ export async function filterVerifiedEmails(emails = []) {
     return { verified: [], rejected: [] };
   }
 
-  // Run in bounded batches of 25 so large campaigns verify quickly without throttling Disify
   const results = [];
   for (let i = 0; i < unique.length; i += 25) {
     const chunk = unique.slice(i, i + 25);
-    const chunkRes = await Promise.all(chunk.map((em) => verifyEmailDeliverability(em)));
+    const chunkRes = await Promise.all(chunk.map((em) => verifyEmailDeliverability(em, options)));
     results.push(...chunkRes);
   }
   const verified = [];
