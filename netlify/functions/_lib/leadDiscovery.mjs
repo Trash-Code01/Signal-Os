@@ -1826,32 +1826,38 @@ export async function discoverLiveBusinesses(params = {}) {
     }
   }
 
-  // 1b. Official OSM v0.6 small-grid fallback if cloud throttling kept candidates below needed headroom
+  // 1b. Multi-tile Official OSM v0.6 district grid across concentric city rings (bypasses Photon/Nominatim cloud rate limits)
   const currentTotalCandidates = Array.from(featuresByCity.values()).reduce((acc, arr) => acc + arr.length, 0);
-  if (currentTotalCandidates < Math.max(target * 2 + 12, 32)) {
-    const gridOffsets = [
-      [0, 0],
-      [0.011, 0.011],
-      [-0.011, 0.011],
-      [0.011, -0.011],
-      [-0.011, -0.011],
+  if (currentTotalCandidates < Math.max(target * 3, 75)) {
+    const ringBatches = [
+      [[0, 0], [0.0085, 0.0085], [-0.0085, 0.0085], [0.0085, -0.0085], [-0.0085, -0.0085]],
+      [[0.017, 0], [-0.017, 0], [0, 0.017], [0, -0.017], [0.015, 0.015]],
+      [[-0.015, 0.015], [0.015, -0.015], [-0.015, -0.015], [0.024, 0.009], [-0.024, -0.009]],
+      [[0.028, 0], [-0.028, 0], [0, 0.028], [0, -0.028], [0.024, -0.024]],
+      [[-0.024, 0.024], [0.024, 0.024], [-0.024, -0.024], [0.036, 0], [-0.036, 0]],
     ];
-    const [gLatShift, gLonShift] = gridOffsets[batchIndex % gridOffsets.length];
+    const activeOffsets = ringBatches[batchIndex % ringBatches.length];
     const gridJobs = [];
-    for (const city of targetCities.slice(0, 3)) {
+    const activeCities = targetCities.slice(0, 3);
+    const tilesPerCity = activeCities.length === 1 ? 5 : activeCities.length === 2 ? 3 : 2;
+    const d = 0.0033;
+    for (const city of activeCities) {
       const coords = cityCoordsMap.get(city);
       if (!coords) continue;
-      const d = 0.0036;
-      const cLat = coords.lat + gLatShift;
-      const cLon = coords.lon + gLonShift;
-      gridJobs.push({
-        city,
-        bbox: `${cLon - d},${cLat - d},${cLon + d},${cLat + d}`,
-      });
+      for (const [dy, dx] of activeOffsets.slice(0, tilesPerCity)) {
+        const cLat = coords.lat + dy;
+        const cLon = coords.lon + dx;
+        gridJobs.push({
+          city,
+          centerLat: cLat,
+          centerLon: cLon,
+          bbox: `${cLon - d},${cLat - d},${cLon + d},${cLat + d}`,
+        });
+      }
     }
     const gridResults = await Promise.race([
       Promise.allSettled(
-        gridJobs.map(async (gj) => {
+        gridJobs.slice(0, 6).map(async (gj) => {
           const ctrl = new AbortController();
           const tid = setTimeout(() => ctrl.abort(), 5000);
           try {
@@ -1859,19 +1865,25 @@ export async function discoverLiveBusinesses(params = {}) {
               headers: { 'User-Agent': 'Mozilla/5.0 (compatible; SignalOS/1.0; +https://signal-os-six-beta.vercel.app)' },
               signal: ctrl.signal,
             });
-            if (!res.ok) return { city: gj.city, elements: [] };
+            if (!res.ok) return { ...gj, elements: [] };
             const data = await res.json();
-            return { city: gj.city, elements: Array.isArray(data?.elements) ? data.elements : [] };
+            return { ...gj, elements: Array.isArray(data?.elements) ? data.elements : [] };
           } finally {
             clearTimeout(tid);
           }
         })
       ),
-      new Promise((resolve) => setTimeout(() => resolve([]), 5800)),
+      new Promise((resolve) => setTimeout(() => resolve([]), 5600)),
     ]);
     for (const r of gridResults) {
       if (r.status !== 'fulfilled') continue;
-      const { city, elements } = r.value;
+      const { city, centerLat, centerLon, elements } = r.value;
+      const nodeCoords = new Map();
+      for (const el of elements) {
+        if (el?.type === 'node' && el.id && el.lat != null && el.lon != null) {
+          nodeCoords.set(el.id, [Number(el.lon), Number(el.lat)]);
+        }
+      }
       for (const el of elements) {
         const tags = el?.tags;
         if (!tags?.name) continue;
@@ -1880,10 +1892,13 @@ export async function discoverLiveBusinesses(params = {}) {
         const osmKey = tags.amenity ? 'amenity' : tags.shop ? 'shop' : tags.office ? 'office' : tags.leisure ? 'leisure' : '';
         const osmValue = tags.amenity || tags.shop || tags.office || tags.leisure || '';
         if (!osmValue) continue;
+        let coordsPair = el.lon != null && el.lat != null ? [Number(el.lon), Number(el.lat)] : null;
+        if (!coordsPair && Array.isArray(el.nodes) && el.nodes.length > 0) {
+          coordsPair = nodeCoords.get(el.nodes[0]) || null;
+        }
+        if (!coordsPair) coordsPair = [centerLon, centerLat];
         const syntheticFeature = {
-          geometry: {
-            coordinates: el.lon != null && el.lat != null ? [Number(el.lon), Number(el.lat)] : null,
-          },
+          geometry: { coordinates: coordsPair },
           properties: {
             osm_type: osmType,
             osm_id: el.id,
@@ -1902,8 +1917,8 @@ export async function discoverLiveBusinesses(params = {}) {
           osm_type: el.type,
           osm_id: el.id,
           name: tags.name,
-          lat: el.lat ?? null,
-          lon: el.lon ?? null,
+          lat: coordsPair[1],
+          lon: coordsPair[0],
           extratags: tags,
           address: {
             house_number: tags['addr:housenumber'] || '',
@@ -1917,11 +1932,25 @@ export async function discoverLiveBusinesses(params = {}) {
     }
   }
 
+  // Prioritize candidates matching websiteFilter BEFORE interleaving & slicing maxLookup
+  for (const city of targetCities) {
+    const list = featuresByCity.get(city) || [];
+    list.sort((a, b) => {
+      const aNom = nomByKey.get(`${a.properties.osm_type}${a.properties.osm_id}`);
+      const bNom = nomByKey.get(`${b.properties.osm_type}${b.properties.osm_id}`);
+      const aWeb = aNom?.extratags ? Boolean(extractWebsiteFromOsmTags(aNom.extratags)) : false;
+      const bWeb = bNom?.extratags ? Boolean(extractWebsiteFromOsmTags(bNom.extratags)) : false;
+      if (websiteFilter === 'has_website') return Number(bWeb) - Number(aWeb);
+      if (websiteFilter === 'no_website') return Number(!bWeb) - Number(!aWeb);
+      return Number(bWeb) - Number(aWeb);
+    });
+  }
+
   // Interleave features evenly across all target cities
   const photonFeatures = [];
   let round = 0;
   let addedInRound = true;
-  while (addedInRound && photonFeatures.length < 150) {
+  while (addedInRound && photonFeatures.length < 240) {
     addedInRound = false;
     for (const city of targetCities) {
       const list = featuresByCity.get(city) || [];
@@ -1938,7 +1967,7 @@ export async function discoverLiveBusinesses(params = {}) {
   }
 
   // 2. Batch lookup OSM tags ONLY for top candidates not already hydrated by Nominatim/OSM grid
-  const maxLookup = Math.min(photonFeatures.length, Math.max(target * 3 + 15, 45), 120);
+  const maxLookup = Math.min(photonFeatures.length, Math.max(target * 4 + 20, 60), 180);
   const needsOsmTags = photonFeatures
     .slice(0, maxLookup)
     .filter((f) => !nomByKey.has(`${f.properties.osm_type}${f.properties.osm_id}`));
@@ -2021,7 +2050,7 @@ export async function discoverLiveBusinesses(params = {}) {
   const existingWebsiteCount = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).length;
   const missingSiteCandidates =
     existingWebsiteCount < target && websiteFilter !== 'no_website' && Date.now() < discoveryDeadline - 7000
-      ? mergedCandidates.filter((c) => !c.rawWebsite).slice(0, 5)
+      ? mergedCandidates.filter((c) => !c.rawWebsite).slice(0, 12)
       : [];
   if (missingSiteCandidates.length > 0) {
     await Promise.race([

@@ -1154,7 +1154,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         for (let retry = 0; retry < 2; retry += 1) {
           try {
             const ctrl = new AbortController();
-            const tid = setTimeout(() => ctrl.abort(), 32000);
+            const tid = setTimeout(() => ctrl.abort(), 38000);
             try {
               const res = await fetch('/api/discover-leads', {
                 method: 'POST',
@@ -1183,7 +1183,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         throw lastErr || new Error('Live discovery request failed or timed out.');
       };
 
-      const maxBatches = requestedTarget <= 25 ? 2 : Math.min(Math.ceil(requestedTarget / 20) + 2, 7);
+      const maxBatches = requestedTarget <= 25 ? 3 : Math.min(Math.ceil(requestedTarget / 10) + 2, 10);
       let zeroProgressStreak = 0;
 
       try {
@@ -1226,7 +1226,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             );
           } else {
             zeroProgressStreak += 1;
-            if (zeroProgressStreak >= 2 || (batchIdx === 0 && json.leads.length === 0)) {
+            if (zeroProgressStreak >= 3) {
               if (totalForCampaign === 0) {
                 errorMsg = '0 matching live businesses found for that city, industry, and website filter.';
               }
