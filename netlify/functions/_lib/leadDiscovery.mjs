@@ -1089,6 +1089,55 @@ function buildIndustryObservations({
   return obs;
 }
 
+async function readHtmlLimited(res, maxBytes = 320000) {
+  try {
+    if (!res.body || typeof res.body.getReader !== 'function') {
+      return (await res.text()).slice(0, maxBytes);
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (total < maxBytes) {
+      const { value, done } = await reader.read();
+      if (done || !value) break;
+      const take = Math.min(value.byteLength, maxBytes - total);
+      chunks.push(take === value.byteLength ? value : value.subarray(0, take));
+      total += take;
+      if (total >= maxBytes) {
+        reader.cancel().catch(() => {});
+        break;
+      }
+    }
+    const merged = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      merged.set(c, offset);
+      offset += c.byteLength;
+    }
+    return new TextDecoder('utf-8', { fatal: false }).decode(merged);
+  } catch {
+    return '';
+  }
+}
+
+async function mapWithConcurrency(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workerCount = Math.max(1, Math.min(concurrency, items.length));
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      try {
+        results[idx] = { status: 'fulfilled', value: await fn(items[idx], idx) };
+      } catch (reason) {
+        results[idx] = { status: 'rejected', reason };
+      }
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export async function crawlWebsiteMainPages(rawUrl, options = {}) {
   const normalized = normalizeHttpUrl(rawUrl);
   if (!normalized) {
@@ -1114,7 +1163,9 @@ export async function crawlWebsiteMainPages(rawUrl, options = {}) {
       const ctype = res.headers.get('content-type') || '';
       let html = '';
       if (ctype.includes('text/html') && res.status < 400) {
-        html = (await res.text()).slice(0, 900000);
+        html = await readHtmlLimited(res, 320000);
+      } else {
+        res.body?.cancel?.().catch(() => {});
       }
       return { ok: true, status: res.status, finalUrl: res.url || url, html };
     } catch (err) {
@@ -1509,7 +1560,7 @@ async function fetchOsmBatchTags(features = []) {
 
 export async function discoverLiveBusinesses(params = {}) {
   const discoveryStart = Date.now();
-  const discoveryDeadline = discoveryStart + 24000;
+  const discoveryDeadline = discoveryStart + 21000;
   const country = String(params.country || 'USA').trim();
   const rawCities =
     Array.isArray(params.cities) && params.cities.length > 0
@@ -1522,8 +1573,11 @@ export async function discoverLiveBusinesses(params = {}) {
   const targetCities = (parsedCities.length > 0 ? Array.from(new Set(parsedCities)) : ['Dallas']).slice(0, 6);
 
   const industryKey = String(params.industry_stack_id || params.industry || 'clinics_healthcare');
-  const subIndustry = String(params.sub_industry || '').trim();
+  const rawSubIndustry = String(params.sub_industry || '').trim();
+  const isPresetDisplayLabel = industryKey !== 'custom' && /[,&]/.test(rawSubIndustry);
+  const subIndustry = isPresetDisplayLabel ? '' : rawSubIndustry;
   const target = Math.min(Math.max(1, Number(params.target || 20)), 150);
+  const batchIndex = Math.max(0, Number(params.batchIndex || 0));
   const websiteFilter = params.website_filter || 'all';
   const expectedCountryCode = COUNTRY_CODES[country] || '';
 
@@ -1568,6 +1622,10 @@ export async function discoverLiveBusinesses(params = {}) {
     kwList = Array.from(expanded).slice(0, 6);
   }
   if (kwList.length === 0) kwList = ['business'];
+  if (batchIndex > 0 && kwList.length > 1) {
+    const shift = (batchIndex * 2) % kwList.length;
+    kwList = [...kwList.slice(shift), ...kwList.slice(0, shift)];
+  }
 
   // 0. Geocode each target city first (capped at 5s total)
   const cityCoordsEntries = await Promise.race([
@@ -1603,12 +1661,24 @@ export async function discoverLiveBusinesses(params = {}) {
   const seenOsm = new Set();
   const nomByKey = new Map();
 
+  const nomOffsets = [
+    [0, 0],
+    [0.038, 0.038],
+    [-0.038, -0.038],
+    [0.038, -0.038],
+    [-0.038, 0.038],
+  ];
+  const [latShift, lonShift] = nomOffsets[batchIndex % nomOffsets.length];
+
   const nomQueries = [];
-  for (const city of targetCities.slice(0, 3)) {
+  for (const city of targetCities.slice(0, 4)) {
     const coords = cityCoordsMap.get(city);
-    nomQueries.push({ keyword: kwList[0], targetCity: city, coords });
-    if (kwList[1] && nomQueries.length < 3) {
-      nomQueries.push({ keyword: kwList[1], targetCity: city, coords });
+    nomQueries.push({ keyword: kwList[0], targetCity: city, coords, latShift, lonShift });
+    if (kwList[1] && nomQueries.length < 4) {
+      nomQueries.push({ keyword: kwList[1], targetCity: city, coords, latShift, lonShift });
+    }
+    if (kwList[2] && nomQueries.length < 4 && target >= 20) {
+      nomQueries.push({ keyword: kwList[2], targetCity: city, coords, latShift: -latShift, lonShift: -lonShift });
     }
   }
 
@@ -1618,8 +1688,8 @@ export async function discoverLiveBusinesses(params = {}) {
         querySpecs.slice(0, 4).map(async (spec) => {
           const qs = new URLSearchParams({ q: spec.query, limit: '35' });
           if (spec.coords) {
-            qs.set('lat', String(spec.coords.lat));
-            qs.set('lon', String(spec.coords.lon));
+            qs.set('lat', String(spec.coords.lat + latShift));
+            qs.set('lon', String(spec.coords.lon + lonShift));
           }
           if (spec.osmTag) {
             qs.set('osm_tag', spec.osmTag);
@@ -1644,20 +1714,23 @@ export async function discoverLiveBusinesses(params = {}) {
     ]),
     Promise.race([
       Promise.allSettled(
-        nomQueries.slice(0, 2).map(async (nq) => {
+        nomQueries.slice(0, 3).map(async (nq, qIdx) => {
+          if (qIdx > 0) await new Promise((r) => setTimeout(r, qIdx * 280));
           const qs = new URLSearchParams({
             q: nq.coords ? nq.keyword : `${nq.keyword} ${nq.targetCity}`,
             format: 'json',
             extratags: '1',
             addressdetails: '1',
-            limit: '40',
+            limit: '50',
           });
           if (expectedCountryCode) qs.set('countrycodes', expectedCountryCode.toLowerCase());
           if (nq.coords) {
-            const span = 0.14;
+            const span = 0.16;
+            const cLat = nq.coords.lat + (nq.latShift || 0);
+            const cLon = nq.coords.lon + (nq.lonShift || 0);
             qs.set(
               'viewbox',
-              `${nq.coords.lon - span},${nq.coords.lat + span},${nq.coords.lon + span},${nq.coords.lat - span}`
+              `${cLon - span},${cLat + span},${cLon + span},${cLat - span}`
             );
             qs.set('bounded', '1');
           }
@@ -1753,17 +1826,27 @@ export async function discoverLiveBusinesses(params = {}) {
     }
   }
 
-  // 1b. Official OSM v0.6 small-grid fallback if cloud throttling kept candidates below target
+  // 1b. Official OSM v0.6 small-grid fallback if cloud throttling kept candidates below needed headroom
   const currentTotalCandidates = Array.from(featuresByCity.values()).reduce((acc, arr) => acc + arr.length, 0);
-  if (currentTotalCandidates < Math.max(target * 2, 16)) {
+  if (currentTotalCandidates < Math.max(target * 2 + 12, 32)) {
+    const gridOffsets = [
+      [0, 0],
+      [0.011, 0.011],
+      [-0.011, 0.011],
+      [0.011, -0.011],
+      [-0.011, -0.011],
+    ];
+    const [gLatShift, gLonShift] = gridOffsets[batchIndex % gridOffsets.length];
     const gridJobs = [];
     for (const city of targetCities.slice(0, 3)) {
       const coords = cityCoordsMap.get(city);
       if (!coords) continue;
-      const d = 0.0028;
+      const d = 0.0036;
+      const cLat = coords.lat + gLatShift;
+      const cLon = coords.lon + gLonShift;
       gridJobs.push({
         city,
-        bbox: `${coords.lon - d},${coords.lat - d},${coords.lon + d},${coords.lat + d}`,
+        bbox: `${cLon - d},${cLat - d},${cLon + d},${cLat + d}`,
       });
     }
     const gridResults = await Promise.race([
@@ -1952,33 +2035,32 @@ export async function discoverLiveBusinesses(params = {}) {
     ]);
   }
 
-  // 3. Fast parallel verification & Contact/Homepage email crawl (deep sitemap runs per-lead on pitch generation)
+  // 3. Fast bounded-concurrency verification & HTML stream crawl (deep sitemap runs on pitch generation)
   const verifyCap =
     websiteFilter === 'no_website'
-      ? Math.min(target + 4, 14)
+      ? Math.min(target + 4, 16)
       : websiteFilter === 'has_website'
-      ? Math.min(Math.max(target * 2 + 6, 18), 35)
-      : Math.min(Math.max(target + 6, 16), 28);
+      ? Math.min(Math.max(Math.ceil(target * 1.8) + 8, 24), 65)
+      : Math.min(Math.max(target + 8, 20), 48);
   const withWebsiteCandidates = mergedCandidates.filter((c) => Boolean(c.rawWebsite)).slice(0, verifyCap);
   const siteChecks = new Map();
 
   const remainingCrawlMs = Math.max(3500, discoveryDeadline - Date.now() - 2500);
   await Promise.race([
-    Promise.allSettled(
-      withWebsiteCandidates.map(async (c, idx) => {
-        const maxPages = idx < Math.min(target + 2, 16) ? 2 : 1;
-        const check = await crawlWebsiteMainPages(c.rawWebsite, {
-          timeoutMs: 2600,
-          subTimeoutMs: 2000,
-          maxPages,
-          skipSitemap: true,
-          industry: industryKey,
-          sub_industry: subIndustry,
-          skipEmailVerification: true, // Verify combined candidate emails in one batch below
-        });
-        siteChecks.set(c.osmKey, check);
-      })
-    ),
+    mapWithConcurrency(withWebsiteCandidates, 12, async (c, idx) => {
+      if (Date.now() >= discoveryDeadline - 2000) return;
+      const maxPages = target > 20 || idx >= Math.min(target + 2, 14) ? 1 : 2;
+      const check = await crawlWebsiteMainPages(c.rawWebsite, {
+        timeoutMs: 2200,
+        subTimeoutMs: 1600,
+        maxPages,
+        skipSitemap: true,
+        industry: industryKey,
+        sub_industry: subIndustry,
+        skipEmailVerification: true, // Verify combined candidate emails in one batch below
+      });
+      siteChecks.set(c.osmKey, check);
+    }),
     new Promise((resolve) => setTimeout(resolve, remainingCrawlMs)),
   ]);
 

@@ -114,7 +114,7 @@ export default function NewCampaignPage() {
           state_province: citiesList[0] || '',
           cities: citiesList.length ? citiesList : ['Metropolitan District'],
           industry: isCustomIndustry ? customSlug || 'custom' : selectedStack.id,
-          sub_industry: isCustomIndustry ? customIndustry.trim() : selectedStack.name,
+          sub_industry: isCustomIndustry ? customIndustry.trim() : '',
           target_quantity: Number(targetQuantity),
           min_quality_score: Number(minScore),
           discovery_channels: channels,

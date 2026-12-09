@@ -126,6 +126,10 @@ export default function JobsPage() {
   );
   const elapsed = useElapsed(simRunning);
 
+  const isCampaignFailed = !simRunning && campaign?.status === 'failed';
+  const isCampaignPartial = !simRunning && campaign?.status === 'completed_partial';
+  const isCampaignComplete = !simRunning && campaign?.status === 'completed';
+
   // Sync stage animation directly to real backend discovery status
   useEffect(() => {
     if (!campaign) return;
@@ -135,7 +139,14 @@ export default function JobsPage() {
       setSimRunning(true);
       setSimStartTime((prev) => prev || Date.now());
     } else if (campaign.status === 'completed' || campaign.status === 'completed_partial' || campaign.status === 'failed') {
-      setSimStages(PIPELINE_STAGES.map((s) => ({ key: s.key, status: 'done', pct: 100 })));
+      const terminalStatus = campaign.status === 'failed' ? 'pending' : 'done';
+      setSimStages(
+        PIPELINE_STAGES.map((s) => ({
+          key: s.key,
+          status: terminalStatus,
+          pct: campaign.status === 'failed' ? 0 : 100,
+        }))
+      );
       setSimRunning((wasRunning) => {
         if (wasRunning && simStartTime) {
           const secs = Math.max(1, Math.round((Date.now() - simStartTime) / 1000));
@@ -294,11 +305,11 @@ export default function JobsPage() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
           { label: 'Elapsed',      value: simRunning ? elapsed : finalElapsed, icon: <Clock className="w-4 h-4 text-blue-600" /> },
-          { label: 'Discovered',   value: simRunning ? `Scanning…` : `${discovered} leads` },
-          { label: 'Qualified',    value: simRunning ? `…` : `${qualified} leads`, color: 'text-emerald-700' },
-          { label: 'Enriched',     value: simRunning ? `…` : `${enriched}`,        color: 'text-blue-700' },
-          { label: 'Target Yield', value: simRunning ? `…` : `${yieldPct}%` },
-          { label: 'Shortfall',    value: simRunning ? `…` : `${shortfall}`,       color: shortfall > 0 ? 'text-amber-700' : 'text-slate-400' },
+          { label: 'Discovered',   value: simRunning ? (discovered > 0 ? `${discovered} / ${target}` : 'Scanning…') : `${discovered} leads` },
+          { label: 'Qualified',    value: simRunning ? (qualified > 0 ? `${qualified}` : '…') : `${qualified} leads`, color: 'text-emerald-700' },
+          { label: 'Enriched',     value: simRunning ? (enriched > 0 ? `${enriched}` : '…') : `${enriched}`, color: 'text-blue-700' },
+          { label: 'Target Yield', value: simRunning ? (discovered > 0 ? `${yieldPct}%` : '…') : `${yieldPct}%` },
+          { label: 'Shortfall',    value: simRunning ? '…' : `${shortfall}`, color: shortfall > 0 ? 'text-amber-700' : 'text-slate-400' },
         ].map((stat) => (
           <div key={stat.label} className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
             <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold block mb-1">{stat.label}</span>
@@ -320,13 +331,25 @@ export default function JobsPage() {
             </p>
           </div>
           <span className={`px-2.5 py-1 rounded text-xs font-semibold border self-start sm:self-auto ${
-            simDone || campaign.status === 'completed'
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : simRunning
+            simRunning
               ? 'bg-blue-50 text-blue-700 border-blue-200 animate-pulse'
+              : isCampaignFailed
+              ? 'bg-red-50 text-red-700 border-red-200'
+              : isCampaignPartial
+              ? 'bg-amber-50 text-amber-800 border-amber-200'
+              : isCampaignComplete
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
               : 'bg-slate-100 text-slate-600 border-slate-200'
           }`}>
-            {simDone || campaign.status === 'completed' ? 'COMPLETED' : simRunning ? 'RUNNING' : campaign.status.toUpperCase()}
+            {simRunning
+              ? 'RUNNING'
+              : isCampaignFailed
+              ? 'FAILED'
+              : isCampaignPartial
+              ? 'PARTIAL'
+              : isCampaignComplete
+              ? 'COMPLETED'
+              : campaign.status.toUpperCase()}
           </span>
         </div>
 
@@ -396,18 +419,18 @@ export default function JobsPage() {
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-100">
           <div className="flex items-center gap-2.5">
-            {!simDone && campaign.status !== 'completed' && currentUser.role !== 'viewer' && (
+            {(!simDone || isCampaignPartial || isCampaignFailed) && !isCampaignComplete && currentUser.role !== 'viewer' && (
               <button
                 onClick={handleResume}
                 disabled={simRunning}
                 className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer"
               >
                 <RotateCcw className={`w-3.5 h-3.5 ${simRunning ? 'animate-spin' : ''}`} />
-                {simRunning ? 'Running…' : 'Continue Pipeline Discovery'}
+                {simRunning ? 'Running…' : isCampaignFailed ? 'Retry Discovery' : 'Continue Pipeline Discovery'}
               </button>
             )}
 
-            {simDone && (
+            {isCampaignComplete && (
               <button
                 onClick={handleResume}
                 className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer"

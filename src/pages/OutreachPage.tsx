@@ -397,7 +397,7 @@ export default function OutreachPage() {
           country: quickGenCountry,
           cities: citiesList.length ? citiesList : ['Metropolitan'],
           industry: industrySlug,
-          sub_industry: industryLabel,
+          sub_industry: isCustom ? customLabel : '',
           target_quantity: Number(quickGenQuantity),
           min_quality_score: 75,
           discovery_channels: ['google_maps', 'web_crawler', 'business_directories'],

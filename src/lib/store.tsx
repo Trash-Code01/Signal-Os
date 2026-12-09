@@ -1113,14 +1113,18 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         prev.map((c) => (c.id === campId ? { ...c, status: 'running' } : c))
       );
 
-      const requestedTarget = Math.min(Math.max(1, targetCamp.target), 250);
-      let discoveredItems: DiscoveredBusinessInput[] = [];
+      const requestedTarget = Math.min(Math.max(1, targetCamp.target), 150);
+      const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
+      const initialForCamp = leadsRef.current.filter((l) => l.campaign_id === campId && !l.deleted_at).length;
+      let totalForCampaign = initialForCamp;
+      let totalAddedThisRun = 0;
       let errorMsg = '';
 
-      try {
-        const currentLeads = leadsRef.current;
-        const excludeNames = currentLeads.map((l) => l.name).filter(Boolean).slice(0, 300);
-        const excludeDomains = currentLeads
+      // Seed exclusion sets from existing leads + update after every progressive batch
+      const trackedLeads: Lead[] = [...leadsRef.current];
+      const excludeNameSet = new Set(trackedLeads.map((l) => l.name).filter(Boolean));
+      const excludeDomainSet = new Set(
+        trackedLeads
           .map((l) => {
             if (!l.website_url) return '';
             try {
@@ -1130,61 +1134,131 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
           })
           .filter(Boolean)
-          .slice(0, 300);
+      );
 
-        const res = await fetch('/api/discover-leads', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            country: targetCamp.country,
-            cities: targetCamp.cities?.length ? targetCamp.cities : [targetCamp.city || 'Metropolitan'],
-            industry: targetCamp.industry,
-            sub_industry: targetCamp.sub_industry,
-            industry_stack_id: targetCamp.industry_stack_id || targetCamp.industry,
-            website_filter: targetCamp.website_filter,
-            target: Math.min(requestedTarget, 150),
-            excludeNames,
-            excludeDomains,
-          }),
+      const fetchDiscoveryBatch = async (batchTarget: number, batchIndex: number) => {
+        const payload = JSON.stringify({
+          country: targetCamp.country,
+          cities: targetCamp.cities?.length ? targetCamp.cities : [targetCamp.city || 'Metropolitan'],
+          industry: targetCamp.industry,
+          sub_industry: targetCamp.sub_industry,
+          industry_stack_id: targetCamp.industry_stack_id || targetCamp.industry,
+          website_filter: targetCamp.website_filter,
+          target: batchTarget,
+          batchIndex,
+          excludeNames: Array.from(excludeNameSet).slice(0, 400),
+          excludeDomains: Array.from(excludeDomainSet).slice(0, 400),
         });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          errorMsg = json?.error || `Discovery request failed (HTTP ${res.status}).`;
-        } else if (Array.isArray(json?.leads)) {
-          discoveredItems = json.leads;
-          if (discoveredItems.length === 0) {
-            errorMsg = '0 matching live businesses found for that city, industry, and website filter.';
+
+        let lastErr: any = null;
+        for (let retry = 0; retry < 2; retry += 1) {
+          try {
+            const ctrl = new AbortController();
+            const tid = setTimeout(() => ctrl.abort(), 32000);
+            try {
+              const res = await fetch('/api/discover-leads', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: payload,
+                signal: ctrl.signal,
+              });
+              const json = await res.json().catch(() => ({}));
+              if (res.status >= 500 && retry === 0) {
+                lastErr = new Error(json?.error || `HTTP ${res.status}`);
+                await new Promise((r) => setTimeout(r, 900));
+                continue;
+              }
+              return { res, json };
+            } finally {
+              clearTimeout(tid);
+            }
+          } catch (err: any) {
+            lastErr = err;
+            if (retry === 0) {
+              await new Promise((r) => setTimeout(r, 900));
+              continue;
+            }
           }
-        } else {
-          errorMsg = 'Discovery endpoint returned an unexpected response.';
+        }
+        throw lastErr || new Error('Live discovery request failed or timed out.');
+      };
+
+      const maxBatches = requestedTarget <= 25 ? 2 : Math.min(Math.ceil(requestedTarget / 20) + 2, 7);
+      let zeroProgressStreak = 0;
+
+      try {
+        for (let batchIdx = 0; batchIdx < maxBatches && totalForCampaign < requestedTarget; batchIdx += 1) {
+          const remainingNeeded = requestedTarget - totalForCampaign;
+          const batchTarget = Math.min(Math.max(remainingNeeded + 4, 15), 28);
+          const { res, json } = await fetchDiscoveryBatch(batchTarget, batchIdx);
+
+          if (!res.ok) {
+            errorMsg = json?.error || `Discovery request failed (HTTP ${res.status}).`;
+            break;
+          }
+          if (!Array.isArray(json?.leads)) {
+            errorMsg = 'Discovery endpoint returned an unexpected response.';
+            break;
+          }
+
+          const mappedBatch = mapDiscoveredBusinessesToLeads(json.leads, targetCamp, trackedLeads, {
+            senderName: senderLabel,
+          });
+          const dedupedBatch = dedupeLeadList(mappedBatch, trackedLeads).slice(0, remainingNeeded);
+
+          if (dedupedBatch.length > 0) {
+            zeroProgressStreak = 0;
+            trackedLeads.unshift(...dedupedBatch);
+            for (const l of dedupedBatch) {
+              if (l.name) excludeNameSet.add(l.name);
+              if (l.website_url) {
+                try {
+                  excludeDomainSet.add(new URL(l.website_url).hostname.replace(/^www\./, '').toLowerCase());
+                } catch {}
+              }
+            }
+            totalAddedThisRun += dedupedBatch.length;
+            totalForCampaign += dedupedBatch.length;
+
+            setLeads((prev) => [...dedupeLeadList(dedupedBatch, prev), ...prev]);
+            setCampaigns((prev) =>
+              prev.map((c) => (c.id === campId ? { ...c, progress: totalForCampaign } : c))
+            );
+          } else {
+            zeroProgressStreak += 1;
+            if (zeroProgressStreak >= 2 || (batchIdx === 0 && json.leads.length === 0)) {
+              if (totalForCampaign === 0) {
+                errorMsg = '0 matching live businesses found for that city, industry, and website filter.';
+              }
+              break;
+            }
+          }
         }
       } catch (err: any) {
-        errorMsg = err?.message || 'Live discovery request failed or timed out.';
+        errorMsg =
+          err?.name === 'AbortError'
+            ? 'Live discovery request timed out. Please retry.'
+            : err?.message || 'Live discovery request failed or timed out.';
       } finally {
         activeDiscoveryIdsRef.current.delete(campId);
         setActiveDiscoveryIds(Array.from(activeDiscoveryIdsRef.current));
       }
 
-      const senderLabel = currentUser?.name || getInSoftwareApiConfig().smtp.senderName || 'Devacia';
-      const currentSnapshot = leadsRef.current;
-      const realLeads = mapDiscoveredBusinessesToLeads(discoveredItems, targetCamp, currentSnapshot, {
-        senderName: senderLabel,
-      });
-      const cleanBatch = dedupeLeadList(realLeads, currentSnapshot);
-
-      if (cleanBatch.length > 0) {
-        setLeads((prev) => [...dedupeLeadList(cleanBatch, prev), ...prev]);
-      }
-
-      const totalForCampaign =
-        leadsRef.current.filter((l) => l.campaign_id === campId && !l.deleted_at).length + cleanBatch.length;
+      const finalStatus: Campaign['status'] =
+        totalForCampaign >= requestedTarget
+          ? 'completed'
+          : totalForCampaign > 0
+          ? 'completed_partial'
+          : errorMsg
+          ? 'failed'
+          : 'completed_partial';
 
       setCampaigns((prev) =>
         prev.map((c) =>
           c.id === campId
             ? {
                 ...c,
-                status: totalForCampaign > 0 ? 'completed' : errorMsg ? 'failed' : 'completed',
+                status: finalStatus,
                 progress: totalForCampaign,
               }
             : c
@@ -1193,9 +1267,14 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (errorMsg && totalForCampaign === 0) {
         setCampaignErrors((prev) => ({ ...prev, [campId]: errorMsg }));
+      } else if (totalForCampaign > 0 && totalForCampaign < requestedTarget) {
+        setCampaignErrors((prev) => ({
+          ...prev,
+          [campId]: `Found ${totalForCampaign} of ${requestedTarget} matching live businesses in this city/filter. Click Continue Pipeline Discovery to search additional listings.`,
+        }));
       }
 
-      return cleanBatch.length;
+      return totalAddedThisRun;
     },
     [currentUser]
   );

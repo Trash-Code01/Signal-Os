@@ -83,7 +83,7 @@ export async function verifyGeminiKey(keyToTest?: string): Promise<{
 
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -251,7 +251,7 @@ export async function generateAiReplyResponse(
   const apiKey = getEffectiveGeminiApiKey();
   if (apiKey) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${apiKey}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
       const prompt = `You are Laraib Asjad, Principal Partner at Devacia (devacia.com). 
 A prospective B2B client named "${prospectName}" from "${companyName}" replied to our cold outreach email with:
 "${snippet}"
